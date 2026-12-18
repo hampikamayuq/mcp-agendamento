@@ -75,7 +75,7 @@ docs/
 Nada aqui é feito pelo implementador; as Tarefas 1 a 5 e 7 a 13 não dependem disto, a 6 e a 14 dependem.
 
 - [ ] Voltar o compartilhamento de `doctoralia-sync.zip` no Drive para "restrito".
-- [ ] Criar o registro DNS `agenda.dermatocopacabana.com.br` → `72.61.25.171`.
+- [ ] Criar o registro DNS `agenda.dermatocopacabana.com.br` → `SEU_SERVIDOR`.
 - [ ] Rodar `node scripts/sondar-consultas.mjs` (entregue na Tarefa 1) no computador onde a sessão do robô está viva e mandar a saída. Ela mostra método, URL **com parâmetros** e nomes dos campos do corpo dos pedidos de horários livres, serviços e busca de paciente. A captura antiga cortou os parâmetros da URL, então eles são desconhecidos.
 - [ ] Escolher um provedor de login OAuth para Claude e ChatGPT e criar o aplicativo nele (ver `docs/conectar-agentes.md`, Tarefa 15). Sem isso, o servidor funciona só com chaves.
 

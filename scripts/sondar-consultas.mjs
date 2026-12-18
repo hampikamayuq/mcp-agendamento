@@ -8,7 +8,7 @@ const PASTA = process.env.PASTA_PERFIL || path.resolve("perfil");
 const ALVOS = ["/api/schedules", "/api/v3/schedules", "/api/patients", "/api/rooms", "/api/facilities"];
 
 console.log(
-  "Abra o formulário de nova consulta, escolha um profissional e um serviço, digite um nome no campo de paciente e feche a janela.",
+  "Abra o formulário de nova consulta, escolha um profissional e um serviço, digite um nome fictício (não use o de um paciente real) no campo de paciente e feche a janela.",
 );
 
 function chaves(valor, prefixo = "") {

@@ -245,7 +245,7 @@ cá na etapa 1.
 - **Duas portas de entrada.** O servidor expõe as mesmas operações por MCP e por HTTP
   simples (JSON), com as mesmas credenciais e permissões. O CRM (Tawany) pode usar
   qualquer uma das duas.
-- **Publicação.** O dono publica na VPS da clínica (72.61.25.171), sob o domínio
+- **Publicação.** O dono publica na VPS da clínica (SEU_SERVIDOR), sob o domínio
   dermatocopacabana.com.br. O dono escreveu "dermatocopacana.com.br"; assumido como
   erro de digitação, já que o CRM está em crm.dermatocopacabana.com.br. Subdomínio
   proposto: `agenda.dermatocopacabana.com.br` (decisão do desenho, para conferir). O

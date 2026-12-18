@@ -65,6 +65,12 @@ Preencha no mínimo estas linhas (as demais podem ficar vazias):
 
 Para salvar no `nano`: `Ctrl+O`, `Enter`, `Ctrl+X`.
 
+A VPS é compartilhada com outro sistema: deixe o `.env` legível só pelo `robo`.
+
+```bash
+chmod 600 .env
+```
+
 Agora crie as chaves de acesso. Cada agente (Claude, ChatGPT, Muse, o CRM) ganha a sua.
 Nível `1` só vê horários livres; nível `2` vê também consultas e pacientes.
 
@@ -82,9 +88,26 @@ O comando mostra duas coisas:
    exemplo e separando as linhas com vírgula. Em `"emails"`, deixe o seu e-mail com nível `3`
    (ou o que você usa para entrar pelo Claude/ChatGPT).
 
-Repita o `npm run gerar-chave` para cada agente.
+Repita o `npm run gerar-chave` para cada agente. Depois, restrinja o arquivo:
 
-## 4. Copiar a sessão do Doctoralia e as chaves do Google
+```bash
+chmod 600 credenciais.json
+```
+
+## 4. Desligar o robô antigo (não pule!)
+
+O robô antigo e o servidor novo usam o mesmo perfil do Chrome e escrevem no mesmo
+Google Calendar. Se os dois ficarem ligados, um atrapalha o outro e o calendário pode
+ficar bagunçado. Como `robo`:
+
+```bash
+crontab -e
+```
+
+Apague a linha que chama `rodar.sh` (algo como `*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`),
+salve e saia. Conferir: `crontab -l` não mostra mais nenhuma linha com `rodar.sh`.
+
+## 5. Copiar a sessão do Doctoralia e as chaves do Google
 
 Ainda como `robo`, copie da pasta do robô antigo (`/home/robo/doctoralia-sync`). **Não
 apague a pasta antiga**: o script de relogin ainda usa o buscador de código do Gmail
@@ -99,20 +122,46 @@ ls /home/robo/mcp-agendamento/google-*.json
 Conferir: o `ls` lista os dois arquivos `google-*.json` (por exemplo
 `google-oauth-client.json` e `google-token.json`).
 
-## 5. Desligar o robô antigo (não pule!)
-
-O robô antigo e o servidor novo usam o mesmo perfil do Chrome e escrevem no mesmo
-Google Calendar. Se os dois ficarem ligados, um atrapalha o outro e o calendário pode
-ficar bagunçado. Como `robo`:
+A VPS é compartilhada com outro sistema: deixe esses arquivos legíveis só pelo `robo`.
 
 ```bash
-crontab -e
+chmod 600 /home/robo/mcp-agendamento/google-*.json
 ```
 
-Apague a linha que chama `rodar.sh` (algo como `*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`),
-salve e saia. Conferir: `crontab -l` não mostra mais nenhuma linha com `rodar.sh`.
+## 6. Conferir a leitura de horários livres e de pacientes (antes de abrir para os agentes)
 
-## 6. Instalar e iniciar o serviço
+**Atenção:** a busca de horários livres e a busca de pacientes usam nomes de parâmetros
+que **ainda não foram confirmados** contra o Doctoralia de verdade (estão marcados como
+"PENDENTE DE SONDAGEM" em `src/agenda/sessao/parametros.ts`). Até esta conferência ser
+feita, não libere o serviço para nenhum agente.
+
+1. **No seu computador**, onde você consegue ver a janela do Chrome, na pasta do projeto e
+   com a sessão do Doctoralia já aberta (`PASTA_PERFIL` apontando para o perfil logado):
+
+   ```bash
+   node scripts/sondar-consultas.mjs
+   ```
+
+   Na janela, abra o formulário de nova consulta, escolha um profissional e um serviço e
+   digite um **nome fictício** no campo de paciente (nunca o de um paciente real: a saída
+   do script é enviada a quem for conferir). Feche a janela. O script lista os pedidos que
+   a própria tela do Doctoralia faz, com os nomes dos parâmetros.
+2. **Na VPS**, como `robo`, ainda com o serviço desligado (o Chrome só abre o perfil uma
+   vez por vez):
+
+   ```bash
+   cd /home/robo/mcp-agendamento
+   PASTA_PERFIL=./perfil npx tsx scripts/ler-uma-vez.ts
+   ```
+
+   Aparece uma linha com contagens (`profissionais`, `servicos`, `horariosLivres7d`,
+   `consultas7d`). Se ela falhar, ou se `horariosLivres7d` for `0` quando você sabe que há
+   horários livres, os parâmetros estão errados.
+3. Compare a saída do item 1 com `src/agenda/sessao/parametros.ts`. **A busca de horários
+   livres e a de pacientes só estão confirmadas depois que alguém conferiu essa saída
+   contra aquele arquivo** (e ajustou o arquivo, se os nomes forem outros).
+
+## 7. Instalar e iniciar o serviço
 
 Saia do usuário `robo` (`exit`) e, como seu usuário normal:
 
@@ -127,7 +176,7 @@ curl http://127.0.0.1:8787/saude
 Conferir: o `curl` responde `{"ok":true}`. Se não responder, veja o que houve com
 `journalctl -u agenda -n 50`.
 
-## 7. Configurar o endereço público (HTTPS)
+## 8. Configurar o endereço público (HTTPS)
 
 **Se a VPS ainda não tem proxy** (nem Caddy nem nginx), use o Caddy:
 
@@ -172,7 +221,7 @@ Conferir, **no seu computador**: abra no navegador
 `https://agenda.dermatocopacabana.com.br/saude`. Deve aparecer `{"ok":true}` e o cadeado
 de HTTPS.
 
-## 8. Testar com uma chave
+## 9. Testar com uma chave
 
 No seu computador (troque `SUA_CHAVE` pela chave do passo 3):
 
@@ -192,7 +241,7 @@ Conferir:
   sessão do Doctoralia caiu: veja "Quando a sessão cair" no fim).
 - O segundo lista os profissionais da clínica.
 
-## 9. Conferir o espelho no Google Calendar
+## 10. Conferir o espelho no Google Calendar
 
 O espelho copia a agenda para o Google Calendar a cada 15 minutos, **somente** com
 `ADAPTADOR=sessao` e `GOOGLE_CALENDAR_ID` preenchido. Na VPS:
@@ -208,12 +257,19 @@ tudo 0 porque o robô antigo já copiou). Outras linhas possíveis:
 - `espelho: desligado (ADAPTADOR=falso)` — o `.env` está com `ADAPTADOR=falso`. Troque
   para `sessao` e reinicie: `sudo systemctl restart agenda`.
 - `espelho: falhou ...` — o espelho tentou e deu erro; mande a linha para quem cuida do sistema.
+- `espelho: desligado (credenciais do Google não encontradas)` — faltam os arquivos do
+  Google na pasta do servidor (`google-oauth-client.json` e `google-token.json`, ou
+  `google-sa.json`). Refaça o passo 5 e reinicie.
+- `espelho: desligado (credenciais do Google ilegíveis)` — os arquivos existem, mas não
+  puderam ser lidos (cópia cortada ou com defeito). Copie-os de novo e reinicie. O
+  servidor continua atendendo os agentes sem o espelho, e o texto do erro não é gravado
+  de propósito, para não vazar a credencial.
 - nenhuma linha `espelho:` — o `GOOGLE_CALENDAR_ID` está vazio no `.env`.
 
 Se a primeira linha ainda não apareceu, espere até 15 minutos e repita o comando.
 Depois abra o Google Calendar e confira que as consultas de hoje estão lá.
 
-## 10. Como voltar atrás
+## 11. Como voltar atrás
 
 Se algo der errado e você quiser voltar ao robô antigo:
 
@@ -222,7 +278,7 @@ sudo systemctl disable --now agenda
 sudo -iu robo crontab -e
 ```
 
-No `crontab`, devolva a linha que você apagou no passo 5 (`*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`).
+No `crontab`, devolva a linha que você apagou no passo 4 (`*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`).
 **Nunca deixe o serviço novo e a linha do cron ligados juntos.**
 
 ---

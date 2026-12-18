@@ -105,7 +105,8 @@ de um usuário autorizado e ver os dados da agenda.
 | **3** | escrita | as do nível 2. **Não é usado nesta etapa**: não há operação de escrita |
 
 - O nível 1 **não mostra nomes de pacientes**. As ferramentas do nível 2 nem aparecem
-  na lista do agente de nível 1; se ele tentar chamar mesmo assim, recebe `SEM_PERMISSAO`.
+  na lista do agente de nível 1: pela porta MCP ele simplesmente não as vê. Quem responde
+  `SEM_PERMISSAO` nesse caso é a porta HTTP (`/api/v1/...`), com o código 403.
 - **Recomendação: o agente da secretária (Tawany) usa uma chave de nível 1.** Ela
   consulta horários livres sem acesso aos dados dos pacientes.
 - Dê nível 2 só a quem precisa ver consultas e pacientes (por exemplo, você).
@@ -114,6 +115,10 @@ Limites: `buscar_horarios_livres` aceita no máximo **14 dias** por chamada e n�
 datas passadas; `listar_consultas` aceita no máximo **31 dias**. As datas são sempre no
 formato `AAAA-MM-DD`, no horário de São Paulo. Se a lista vier vazia por falta de
 horário livre, isso é uma resposta normal, diferente de um erro.
+
+**Aviso:** a busca de horários livres e a busca de pacientes só estão confirmadas depois que o
+dono conferir a saída da sondagem contra `src/agenda/sessao/parametros.ts` (passo 6 de
+`docs/publicacao.md`); até lá, trate esses resultados com cautela.
 
 ---
 
