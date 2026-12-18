@@ -117,4 +117,44 @@ describe("porta MCP", () => {
     expect(falsa.chamadas).toEqual([]);
     expect((await linhas())[0].resultado).toBe("ENTRADA_INVALIDA");
   });
+
+  it("nível 1 chamando ferramenta de nível 2 direto: recusa e agenda intocada", async () => {
+    const c = await conectar(id(1));
+    for (const [name, args] of [
+      ["buscar_paciente", { termo: "maria" }],
+      ["listar_consultas", { de: amanha, ate: amanha }],
+    ] as const) {
+      const r = await c.callTool({ name, arguments: args }).then(
+        (x) => ({ erro: x.isError === true, texto: JSON.stringify(x.content) }),
+        (e: unknown) => ({ erro: true, texto: String(e) }),
+      );
+      expect(r.erro, `${name}: ${r.texto}`).toBe(true);
+    }
+    expect(falsa.chamadas).toEqual([]);
+  });
+
+  it("entrada de tipo errado: o erro devolvido não repete os valores", async () => {
+    const c = await conectar(id(2));
+    const chamadas: [string, Record<string, unknown>][] = [
+      ["buscar_paciente", { termo: 12345678901 }],
+      ["buscar_horarios_livres", { agenda_id: "Paciente Teste Um", servico_id: 1, de: "2026-12-18", ate: "2026-12-19" }],
+    ];
+    for (const [name, args] of chamadas) {
+      const texto = await c.callTool({ name, arguments: args }).then(
+        (x) => { expect(x.isError).toBe(true); return JSON.stringify(x); },
+        (e: unknown) => String(e) + JSON.stringify(e),
+      );
+      expect(texto).not.toContain("12345678901");
+      expect(texto).not.toContain("Paciente Teste Um");
+      expect(texto).toMatch(/validation error/i);
+    }
+    expect(falsa.chamadas).toEqual([]);
+  });
+
+  it("falha na auditoria não substitui o resultado da ferramenta", async () => {
+    vi.spyOn(auditoria, "registrar").mockImplementation(() => { throw new Error("disco"); });
+    const c = await conectar(id(1));
+    const r = await c.callTool({ name: "listar_profissionais", arguments: {} });
+    expect(r.isError).toBeFalsy();
+  });
 });

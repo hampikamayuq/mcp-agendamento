@@ -51,14 +51,18 @@ export function criarFabricaMcp(dep: DependenciasMcp): (identidade: Identidade) 
             }
             return { isError: true, content: [{ type: "text" as const, text: texto }] };
           } finally {
-            dep.auditoria.registrar({
-              quem: identidade.id,
-              porta: "mcp",
-              operacao: op.nome,
-              resultado,
-              ms: Date.now() - inicio,
-              ...(agendaId !== undefined ? { agendaId } : {}),
-            });
+            try {
+              dep.auditoria.registrar({
+                quem: identidade.id,
+                porta: "mcp",
+                operacao: op.nome,
+                resultado,
+                ms: Date.now() - inicio,
+                ...(agendaId !== undefined ? { agendaId } : {}),
+              });
+            } catch {
+              console.error("[mcp] falha ao auditar");
+            }
           }
         },
       );
