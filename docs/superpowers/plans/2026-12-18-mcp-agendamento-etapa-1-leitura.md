@@ -70,7 +70,7 @@ docs/
 
 ---
 
-### Tarefa 0: Pré-requisitos do dono (sem código)
+### Task 0: Pré-requisitos do dono (sem código)
 
 Nada aqui é feito pelo implementador; as Tarefas 1 a 5 e 7 a 13 não dependem disto, a 6 e a 14 dependem.
 
@@ -79,7 +79,7 @@ Nada aqui é feito pelo implementador; as Tarefas 1 a 5 e 7 a 13 não dependem d
 - [ ] Rodar `node scripts/sondar-consultas.mjs` (entregue na Tarefa 1) no computador onde a sessão do robô está viva e mandar a saída. Ela mostra método, URL **com parâmetros** e nomes dos campos do corpo dos pedidos de horários livres, serviços e busca de paciente. A captura antiga cortou os parâmetros da URL, então eles são desconhecidos.
 - [ ] Escolher um provedor de login OAuth para Claude e ChatGPT e criar o aplicativo nele (ver `docs/conectar-agentes.md`, Tarefa 15). Sem isso, o servidor funciona só com chaves.
 
-### Tarefa 1: Base do projeto, configuração e sondagem
+### Task 1: Base do projeto, configuração e sondagem
 
 **Files:**
 - Create: `package.json`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`, `.env.exemplo`, `src/config.ts`, `scripts/sondar-consultas.mjs`
@@ -125,7 +125,7 @@ test("OAUTH pela metade é erro", () => {
 - [ ] **Step 6:** `scripts/sondar-consultas.mjs`: baseado em `legado/sondar.mjs`, abre `./perfil` **com janela** (`headless: false`), navega para `https://docplanner.doctoralia.com.br/#/calendar-clinic/day` e, até a janela ser fechada, imprime para cada pedido cuja URL contenha `/api/schedules`, `/api/v3/schedules`, `/api/patients`, `/api/rooms` ou `/api/facilities`: método, URL completa com parâmetros, e as **chaves** do corpo JSON (nunca os valores, nunca o cabeçalho `authorization`). No início imprime a instrução: "Abra o formulário de nova consulta, escolha um profissional e um serviço, digite um nome no campo de paciente e feche a janela."
 - [ ] **Step 7:** Commit `Scaffold project, config loader and probe script`.
 
-### Tarefa 2: Tipos do domínio e adaptador falso
+### Task 2: Tipos do domínio e adaptador falso
 
 **Files:**
 - Create: `src/agenda/tipos.ts`, `src/agenda/falso.ts`
@@ -172,7 +172,7 @@ export interface Agenda {
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Add domain types, Agenda interface and in-memory fake`.
 
-### Tarefa 3: Catálogo de operações
+### Task 3: Catálogo de operações
 
 **Files:**
 - Create: `src/operacoes.ts`
@@ -239,7 +239,7 @@ test("buscar_horarios_livres devolve { horarios: HorarioLivre[] } sem nenhum cam
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Add operation catalog with permission levels and input validation`.
 
-### Tarefa 4: Proteção (fila e cache)
+### Task 4: Proteção (fila e cache)
 
 **Files:**
 - Create: `src/agenda/protecao.ts`
@@ -260,7 +260,7 @@ Valores fixos: 1 pedido por vez; 500 ms entre inícios; cache de 30 s para `hora
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Add rate limiting and short cache around Agenda`.
 
-### Tarefa 5: Adaptador de sessão — mapeamento
+### Task 5: Adaptador de sessão — mapeamento
 
 **Files:**
 - Create: `src/agenda/sessao/mapear.ts`, `tests/fixtures/{agendas,servicos,horarios,eventos,pacientes}.json`
@@ -290,7 +290,7 @@ Formatos de origem (da captura; só os campos usados):
 - [ ] **Step 5:** Rodar — PASSA.
 - [ ] **Step 6:** Commit `Map Doctoralia responses to domain types`.
 
-### Tarefa 6: Adaptador de sessão — navegador e pedidos
+### Task 6: Adaptador de sessão — navegador e pedidos
 
 **Depende da saída da sondagem (Tarefa 0)** para os parâmetros de URL de horários e de busca de paciente. Se ela não tiver chegado, pare aqui e peça; não adivinhe os parâmetros.
 
@@ -331,7 +331,7 @@ Comportamento de `navegador.ts` (porte de `legado/ler-agenda.mjs`, com uma difer
 - [ ] **Step 5: Verificação manual** (precisa da sessão viva; se o implementador não tem acesso, registre como pendente para o dono): `PASTA_PERFIL=./perfil npx tsx scripts/ler-uma-vez.ts` (script de 15 linhas criado neste passo) imprime **só contagens**: número de profissionais, de serviços do primeiro, de horários livres nos próximos 7 dias e de consultas. Esperado: números maiores que zero e nenhum nome impresso.
 - [ ] **Step 6:** Commit `Add browser-session adapter for Doctoralia Pro`.
 
-### Tarefa 7: Credenciais e permissões
+### Task 7: Credenciais e permissões
 
 **Files:**
 - Create: `src/permissoes.ts`, `credenciais.exemplo.json`
@@ -367,7 +367,7 @@ Formato de `credenciais.json`:
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Add API-key and OAuth credential verification with levels`.
 
-### Tarefa 8: Auditoria
+### Task 8: Auditoria
 
 **Files:**
 - Create: `src/auditoria.ts`
@@ -380,7 +380,7 @@ Formato de `credenciais.json`:
 - [ ] **Step 2:** Rodar — FALHA. **Step 3:** Implementar com `appendFile`. **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Add audit log without patient data`.
 
-### Tarefa 9: Porta MCP
+### Task 9: Porta MCP
 
 **Files:**
 - Create: `src/portas/mcp.ts`
@@ -406,7 +406,7 @@ Formato de `credenciais.json`:
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Expose operations as MCP tools filtered by level`.
 
-### Tarefa 10: Porta HTTP
+### Task 10: Porta HTTP
 
 **Files:**
 - Create: `src/portas/http.ts`
@@ -429,7 +429,7 @@ Autenticação: cabeçalho `Authorization: Bearer <token>`. Respostas: `200 { ok
 - [ ] **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Expose operations over plain HTTP JSON`.
 
-### Tarefa 11: Aviso de sessão caída
+### Task 11: Aviso de sessão caída
 
 **Files:**
 - Create: `src/avisos.ts`
@@ -444,7 +444,7 @@ Assunto e texto: os de `legado/rodar.sh` para o caso `SESSAO_EXPIRADA`, trocando
 - [ ] **Step 2:** Rodar — FALHA. **Step 3:** Implementar. **Step 4:** Rodar — PASSA.
 - [ ] **Step 5:** Commit `Email the team when the Doctoralia session expires`.
 
-### Tarefa 12: Espelho no Google Calendar
+### Task 12: Espelho no Google Calendar
 
 **Files:**
 - Create: `src/espelho/google.ts`
@@ -469,7 +469,7 @@ Porte direto de `legado/sincronizar.mjs`: mesmo título, descrição, cores por 
 - [ ] **Step 5:** Rodar — PASSA.
 - [ ] **Step 6:** Commit `Port the Google Calendar mirror onto the Agenda interface`.
 
-### Tarefa 13: Servidor
+### Task 13: Servidor
 
 **Files:**
 - Create: `src/servidor.ts`
@@ -491,7 +491,7 @@ Porte direto de `legado/sincronizar.mjs`: mesmo título, descrição, cores por 
 - [ ] **Step 4:** Rodar `npm test` — todos os arquivos PASSAM; `npm run build` sem erros.
 - [ ] **Step 5:** Commit `Wire the server: MCP endpoint, HTTP API, mirror timer`.
 
-### Tarefa 14: Publicação na VPS
+### Task 14: Publicação na VPS
 
 **Files:**
 - Create: `deploy/agenda.service`, `deploy/Caddyfile`, `scripts/relogar-daqui.sh`, `scripts/relogar-assistido.mjs`, `docs/publicacao.md`
@@ -512,7 +512,7 @@ Porte direto de `legado/sincronizar.mjs`: mesmo título, descrição, cores por 
   10. como voltar atrás: parar o serviço e repor a linha do cron.
 - [ ] **Step 5:** Commit `Add deployment files, re-login scripts and publishing guide`.
 
-### Tarefa 15: Guia de conexão dos agentes
+### Task 15: Guia de conexão dos agentes
 
 **Files:**
 - Create: `docs/conectar-agentes.md`
