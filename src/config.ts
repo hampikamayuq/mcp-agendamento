@@ -6,8 +6,59 @@ export interface Config {
   arquivoCredenciais: string; // ARQUIVO_CREDENCIAIS, padrão ./credenciais.json
   arquivoAuditoria: string; // ARQUIVO_AUDITORIA, padrão ./auditoria.jsonl
   oauth: { emissor: URL; audiencia: string; exigirEmailVerificado: boolean } | null; // OAUTH_EMISSOR + OAUTH_AUDIENCIA; null se ausentes; OAUTH_EXIGIR_EMAIL_VERIFICADO (padrão true)
-  espelho: { calendarioId: string; dias: number } | null; // GOOGLE_CALENDAR_ID, DIAS (padrão 30)
+  espelho: {
+    calendarioId: string;
+    dias: number;
+    cores: Record<string, string>; // CORES_JSON: sobrenome (minúsculo) → colorId; padrão CORES_PADRAO
+    statusCancelada: number[]; // STATUS_CANCELADA, separados por vírgula; padrão vazio
+    pastaCredenciais: string; // PASTA_GOOGLE, padrão "."
+  } | null; // GOOGLE_CALENDAR_ID, DIAS (padrão 30)
   aviso: { usuario: string; senhaApp: string; para: string[] } | null; // GMAIL_USUARIO, GMAIL_SENHA_APP, AVISO_PARA
+}
+
+/** Cor por profissional (paleta do Google Calendar), pelo sobrenome em minúsculas. Igual ao legado. */
+export const CORES_PADRAO: Record<string, string> = {
+  ceccarelli: "9",
+  galvez: "10",
+  gálvez: "10",
+  stohmann: "3",
+  cabral: "6",
+  andrade: "7",
+  regina: "5",
+};
+
+function cores(env: NodeJS.ProcessEnv): Record<string, string> {
+  const valor = env.CORES_JSON?.trim();
+  if (!valor) return CORES_PADRAO;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(valor);
+  } catch {
+    throw new Error("Variável CORES_JSON não é um JSON válido.");
+  }
+  if (
+    typeof obj !== "object" ||
+    obj === null ||
+    Array.isArray(obj) ||
+    !Object.values(obj).every((v) => typeof v === "string")
+  ) {
+    throw new Error("Variável CORES_JSON deve ser um objeto com valores em texto.");
+  }
+  return obj as Record<string, string>;
+}
+
+function statusCancelada(env: NodeJS.ProcessEnv): number[] {
+  const valor = env.STATUS_CANCELADA?.trim();
+  if (!valor) return [];
+  return valor
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const n = Number(s);
+      if (!Number.isInteger(n)) throw new Error("Variável STATUS_CANCELADA deve ser uma lista de inteiros separados por vírgula.");
+      return n;
+    });
 }
 
 function url(env: NodeJS.ProcessEnv, nome: string): URL {
@@ -63,7 +114,13 @@ export function carregarConfig(env: NodeJS.ProcessEnv): Config {
 
   const calendarioId = env.GOOGLE_CALENDAR_ID?.trim();
   const espelho = calendarioId
-    ? { calendarioId, dias: inteiroPositivo(env, "DIAS", 30) }
+    ? {
+        calendarioId,
+        dias: inteiroPositivo(env, "DIAS", 30),
+        cores: cores(env),
+        statusCancelada: statusCancelada(env),
+        pastaCredenciais: env.PASTA_GOOGLE?.trim() || ".",
+      }
     : null;
 
   const a = grupo(env, ["GMAIL_USUARIO", "GMAIL_SENHA_APP", "AVISO_PARA"]);

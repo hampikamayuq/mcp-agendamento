@@ -37,3 +37,30 @@ test("OAUTH_EXIGIR_EMAIL_VERIFICADO com valor estranho é erro com o nome da var
     }),
   ).toThrow(/OAUTH_EXIGIR_EMAIL_VERIFICADO/);
 });
+
+test("espelho: padrões de cores, status cancelada e pasta", () => {
+  const c = carregarConfig({ URL_PUBLICA: "https://a.b", GOOGLE_CALENDAR_ID: "cal" });
+  expect(c.espelho?.cores.ceccarelli).toBe("9");
+  expect(c.espelho?.statusCancelada).toEqual([]);
+  expect(c.espelho?.pastaCredenciais).toBe(".");
+});
+
+test("espelho: CORES_JSON, STATUS_CANCELADA e PASTA_GOOGLE", () => {
+  const c = carregarConfig({
+    URL_PUBLICA: "https://a.b",
+    GOOGLE_CALENDAR_ID: "cal",
+    CORES_JSON: '{"silva":"2"}',
+    STATUS_CANCELADA: "3, 7",
+    PASTA_GOOGLE: "/etc/g",
+  });
+  expect(c.espelho?.cores).toEqual({ silva: "2" });
+  expect(c.espelho?.statusCancelada).toEqual([3, 7]);
+  expect(c.espelho?.pastaCredenciais).toBe("/etc/g");
+});
+
+test("espelho: CORES_JSON e STATUS_CANCELADA inválidos são erro com o nome da variável", () => {
+  const base = { URL_PUBLICA: "https://a.b", GOOGLE_CALENDAR_ID: "cal" };
+  expect(() => carregarConfig({ ...base, CORES_JSON: "{quebrado" })).toThrow(/CORES_JSON/);
+  expect(() => carregarConfig({ ...base, CORES_JSON: '{"a":1}' })).toThrow(/CORES_JSON/);
+  expect(() => carregarConfig({ ...base, STATUS_CANCELADA: "3,x" })).toThrow(/STATUS_CANCELADA/);
+});
