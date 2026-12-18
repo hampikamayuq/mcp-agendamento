@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "start": "node dist/servidor.js"
   },
   "dependencies": {
