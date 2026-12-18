@@ -1,0 +1,10 @@
+node_modules/
+dist/
+perfil/
+captura/
+.env
+credenciais.json
+auditoria.jsonl
+agenda.json
+google-*.json
+*.log
