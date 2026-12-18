@@ -119,25 +119,26 @@ export function mapearHorarios(json: unknown, agora: Date): HorarioLivre[] {
 }
 
 // ---------- eventos ----------
+const esquemaConsulta = z.object({
+  id: z.number(),
+  start: z.string(),
+  end: z.string(),
+  scheduleId: z.number(),
+  title: texto,
+  serviceName: texto,
+  insuranceName: texto,
+  status: z.number(),
+  isPatientFirstTime: z.boolean().nullish(),
+  roomName: texto,
+  fake: z.boolean().nullish(),
+});
+
 const esquemaEventos = z.object({
   schedules: z
     .record(z.string(), z.object({ id: z.number(), displayName: texto, name: texto }))
     .nullish(),
-  appointments: z.array(
-    z.object({
-      id: z.number(),
-      start: z.string(),
-      end: z.string(),
-      scheduleId: z.number(),
-      title: texto,
-      serviceName: texto,
-      insuranceName: texto,
-      status: z.number(),
-      isPatientFirstTime: z.boolean().nullish(),
-      roomName: texto,
-      fake: z.boolean().nullish(),
-    }),
-  ),
+  // Validadas depois de tirar as "fake": uma entrada fake incompleta não pode derrubar a resposta.
+  appointments: z.array(z.unknown()),
   blocks: z
     .array(
       z.object({
@@ -152,14 +153,17 @@ const esquemaEventos = z.object({
     .nullish(),
 });
 
+function ehFake(a: unknown): boolean {
+  return typeof a === "object" && a !== null && (a as { fake?: unknown }).fake === true;
+}
+
 export function mapearEventos(json: unknown): { consultas: Consulta[]; bloqueios: Bloqueio[] } {
   const d = validar(esquemaEventos, json, "eventos");
   const profissionais = Object.fromEntries(
     Object.values(d.schedules ?? {}).map((s) => [s.id, s.displayName || s.name || String(s.id)]),
   );
-  const consultas = d.appointments
-    .filter((a) => !a.fake)
-    .map((a) => ({
+  const reais = validar(z.array(esquemaConsulta), d.appointments.filter((a) => !ehFake(a)), "eventos");
+  const consultas = reais.map((a) => ({
       id: a.id,
       inicio: a.start,
       fim: a.end,

@@ -82,6 +82,21 @@ describe("mapear", () => {
     ]);
   });
 
+  it("eventos: entrada fake incompleta não derruba a resposta", () => {
+    const { consultas } = mapearEventos({
+      appointments: [
+        { id: 1, fake: true },
+        {
+          id: 2, start: "2026-12-18T11:00:00", end: "2026-12-18T11:30:00", scheduleId: 1001,
+          title: "Paciente Teste Um", status: 1,
+        },
+      ],
+    });
+    expect(consultas.map((c) => c.id)).toEqual([2]);
+    // uma entrada real incompleta continua sendo erro
+    expect(() => mapearEventos({ appointments: [{ id: 3 }] })).toThrow(ErroAgenda);
+  });
+
   it("pacientes: só id, nome e telefone", () => {
     const r = mapearPacientes(ler("pacientes"));
     expect(r).toHaveLength(2);

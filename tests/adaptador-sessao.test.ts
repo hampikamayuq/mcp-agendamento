@@ -1,0 +1,144 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { criarAgendaSessao } from "../src/agenda/sessao/adaptador.js";
+import { classificarResposta, type Navegador } from "../src/agenda/sessao/navegador.js";
+import { parametrosBuscaPaciente, parametrosHorarios } from "../src/agenda/sessao/parametros.js";
+import { ErroAgenda } from "../src/agenda/tipos.js";
+
+const ler = (nome: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${nome}.json`, import.meta.url), "utf8"));
+
+type Chamada = { metodo: string; caminho: string; opcoes?: { consulta?: Record<string, string>; corpo?: unknown } };
+
+function falso(resposta: (c: Chamada) => unknown | Promise<unknown>) {
+  const chamadas: Chamada[] = [];
+  const nav: Navegador = {
+    async pedir(metodo, caminho, opcoes) {
+      const c = { metodo, caminho, opcoes };
+      chamadas.push(c);
+      return resposta(c);
+    },
+    async fechar() {},
+  };
+  return { nav, chamadas };
+}
+
+const agora = () => new Date("2026-12-18T10:00:00-03:00");
+
+describe("adaptador de sessão", () => {
+  it("listarProfissionais: GET /api/schedules/for-booking", async () => {
+    const { nav, chamadas } = falso(() => ler("agendas"));
+    const r = await criarAgendaSessao(nav, agora).listarProfissionais();
+    expect(r).toHaveLength(2);
+    expect(chamadas).toEqual([{ metodo: "GET", caminho: "/api/schedules/for-booking", opcoes: undefined }]);
+  });
+
+  it("listarServicos: GET /api/v3/schedules/7/services", async () => {
+    const { nav, chamadas } = falso(() => ler("servicos"));
+    const r = await criarAgendaSessao(nav, agora).listarServicos(7);
+    expect(r).toHaveLength(2);
+    expect(chamadas[0]).toMatchObject({ metodo: "GET", caminho: "/api/v3/schedules/7/services" });
+  });
+
+  it("horariosLivres: GET /api/schedules/7/slots com os parâmetros de parametros.ts", async () => {
+    const { nav, chamadas } = falso(() => ler("horarios"));
+    const p = { agendaId: 7, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
+    const r = await criarAgendaSessao(nav, agora).horariosLivres(p);
+    expect(r).toHaveLength(2);
+    expect(chamadas[0]!.metodo).toBe("GET");
+    expect(chamadas[0]!.caminho).toBe("/api/schedules/7/slots");
+    expect(chamadas[0]!.opcoes?.consulta).toEqual(parametrosHorarios(p));
+  });
+
+  it("consultas: POST /api/calendarevents; schedules vazio sem agendaId, [7] com", async () => {
+    const { nav, chamadas } = falso(() => ler("eventos"));
+    const ag = criarAgendaSessao(nav, agora);
+    const r = await ag.consultas({ de: "2026-12-18", ate: "2026-12-20" });
+    expect(r.consultas).toHaveLength(1);
+    await ag.consultas({ de: "2026-12-18", ate: "2026-12-20", agendaId: 7 });
+    expect(chamadas[0]).toMatchObject({
+      metodo: "POST",
+      caminho: "/api/calendarevents",
+      opcoes: { corpo: { from: "2026-12-18", to: "2026-12-20T23:59:59", schedules: [] } },
+    });
+    expect((chamadas[1]!.opcoes!.corpo as { schedules: number[] }).schedules).toEqual([7]);
+  });
+
+  it("buscarPaciente: GET /api/patients/search com os parâmetros de parametros.ts", async () => {
+    const { nav, chamadas } = falso(() => ler("pacientes"));
+    const r = await criarAgendaSessao(nav, agora).buscarPaciente("teste");
+    expect(r).toHaveLength(2);
+    expect(chamadas[0]).toMatchObject({ metodo: "GET", caminho: "/api/patients/search" });
+    expect(chamadas[0]!.opcoes?.consulta).toEqual(parametrosBuscaPaciente("teste"));
+  });
+
+  it("estado: ok:false antes de qualquer pedido, ok:true com a hora da última leitura, ok:false após SESSAO_EXPIRADA, sem lançar", async () => {
+    let cair = false;
+    const { nav } = falso(() => {
+      if (cair) throw new ErroAgenda("SESSAO_EXPIRADA", "x");
+      return ler("agendas");
+    });
+    const ag = criarAgendaSessao(nav, agora);
+    expect(await ag.estado()).toEqual({ ok: false, adaptador: "sessao", ultimaLeitura: null });
+    await ag.listarProfissionais();
+    expect(await ag.estado()).toEqual({ ok: true, adaptador: "sessao", ultimaLeitura: agora().toISOString() });
+    cair = true;
+    await expect(ag.listarProfissionais()).rejects.toMatchObject({ codigo: "SESSAO_EXPIRADA" });
+    const e = await ag.estado();
+    expect(e.ok).toBe(false);
+    expect(e.adaptador).toBe("sessao");
+  });
+
+  it("SESSAO_EXPIRADA do navegador chega a quem chamou", async () => {
+    const { nav } = falso(() => {
+      throw new ErroAgenda("SESSAO_EXPIRADA", "x");
+    });
+    await expect(criarAgendaSessao(nav, agora).consultas({ de: "2026-12-18", ate: "2026-12-18" })).rejects.toMatchObject({
+      codigo: "SESSAO_EXPIRADA",
+    });
+  });
+
+  it("HTML no lugar de JSON vira DOCTORALIA_FORA em todas as operações", async () => {
+    const { nav } = falso(() => "<html>");
+    const ag = criarAgendaSessao(nav, agora);
+    const p = { agendaId: 1, servicoId: 1, de: "2026-12-18", ate: "2026-12-18" };
+    for (const chamar of [
+      () => ag.listarProfissionais(),
+      () => ag.listarServicos(1),
+      () => ag.horariosLivres(p),
+      () => ag.consultas(p),
+      () => ag.buscarPaciente("x"),
+    ]) {
+      await expect(chamar()).rejects.toMatchObject({ codigo: "DOCTORALIA_FORA" });
+    }
+  });
+});
+
+describe("classificarResposta", () => {
+  const codigo = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return (e as ErroAgenda).codigo;
+    }
+    return null;
+  };
+
+  it("401 e 403 sinalizam sessão caída", () => {
+    expect(codigo(() => classificarResposta(401, ""))).toBe("SESSAO_EXPIRADA");
+    expect(codigo(() => classificarResposta(403, "{}"))).toBe("SESSAO_EXPIRADA");
+  });
+
+  it("5xx e corpo não-JSON viram DOCTORALIA_FORA, com as mensagens fixas", () => {
+    expect(codigo(() => classificarResposta(500, "{}"))).toBe("DOCTORALIA_FORA");
+    expect(codigo(() => classificarResposta(503, "x"))).toBe("DOCTORALIA_FORA");
+    expect(codigo(() => classificarResposta(200, "<html>"))).toBe("DOCTORALIA_FORA");
+    expect(() => classificarResposta(200, "<html>")).toThrow("O Doctoralia não respondeu; tente de novo em alguns minutos.");
+    expect(() => classificarResposta(401, "")).toThrow("A agenda está indisponível no momento; a equipe foi avisada.");
+  });
+
+  it("JSON válido devolve o valor lido", () => {
+    expect(classificarResposta(200, '{"a":[1]}')).toEqual({ a: [1] });
+    expect(classificarResposta(200, "[]")).toEqual([]);
+  });
+});
