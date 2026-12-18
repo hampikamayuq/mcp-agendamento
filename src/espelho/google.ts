@@ -58,7 +58,8 @@ function nomeDe(agenda: string): string {
   return nome ? `${nome} ${sob}` : (sob ?? "");
 }
 
-function eventoDe(c: Consulta, agenda: string, cores: Record<string, string>): EventoGoogle {
+function eventoDe(c: Consulta, cores: Record<string, string>): EventoGoogle {
+  const agenda = c.profissional;
   const prof = nomeDe(agenda);
   return {
     summary: `${prof} · ${c.paciente} — ${c.servico ?? "Consulta"}`,
@@ -116,7 +117,7 @@ export function planejar(
   const desejados = new Map<string, EventoGoogle>();
   for (const c of desejado.consultas) {
     if (canceladas.has(c.status)) continue;
-    const e = eventoDe(c, desejado.nomes[c.agendaId] ?? String(c.agendaId), cores);
+    const e = eventoDe(c, cores);
     desejados.set(doctoraliaIdDe(e)!, e);
   }
   for (const b of desejado.bloqueios) {
@@ -153,9 +154,8 @@ export async function espelhar(
   const ate = ymd(new Date(agora.getTime() + cfg.dias * 86400000));
 
   // Toda leitura vem antes de qualquer escrita: se a agenda rejeita, nada é tocado no calendário.
-  const profissionais = await agenda.listarProfissionais();
-  const nomes: Record<number, string> = Object.fromEntries(profissionais.map((p) => [p.agendaId, p.nome]));
-  const { consultas, bloqueios } = await agenda.consultas({ de, ate });
+  // Os nomes vêm da mesma resposta dos eventos (como no legado), não de listarProfissionais.
+  const { consultas, bloqueios, nomesAgendas: nomes } = await agenda.consultas({ de, ate });
 
   const existentes = await calendario.listar(
     cfg.calendarioId,
@@ -165,7 +165,7 @@ export async function espelhar(
 
   const plano = planejar({ consultas, bloqueios, nomes }, existentes, cfg);
 
-  const copiados = existentes.filter((e) => doctoraliaIdDe(e)).length;
+  const copiados = new Set(existentes.map(doctoraliaIdDe).filter(Boolean)).size;
   if (plano.apagar.length > LIMITE_APAGAR && plano.apagar.length > copiados / 2) {
     throw new Error(`espelho: apagaria ${plano.apagar.length} de ${copiados} eventos; abortado por segurança`);
   }

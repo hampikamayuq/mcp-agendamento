@@ -81,7 +81,12 @@ export interface Agenda {
   listarServicos(agendaId: number): Promise<Servico[]>;
   /** de/ate: AAAA-MM-DD, inclusivos. */
   horariosLivres(p: { agendaId: number; servicoId: number; de: string; ate: string }): Promise<HorarioLivre[]>;
-  consultas(p: { de: string; ate: string; agendaId?: number }): Promise<{ consultas: Consulta[]; bloqueios: Bloqueio[] }>;
+  /** nomesAgendas: id da agenda → nome de exibição, da mesma resposta dos eventos (displayName || name). */
+  consultas(p: { de: string; ate: string; agendaId?: number }): Promise<{
+    consultas: Consulta[];
+    bloqueios: Bloqueio[];
+    nomesAgendas: Record<number, string>;
+  }>;
   buscarPaciente(termo: string): Promise<Paciente[]>;
   estado(): Promise<EstadoAcesso>;
 }

@@ -16,6 +16,8 @@ export interface DadosFalsos {
   consultas: Consulta[];
   bloqueios: Bloqueio[];
   pacientes: Paciente[];
+  /** Sobrescreve/complementa o id → nome de exibição devolvido em consultas(). */
+  nomesAgendas: Record<number, string>;
 }
 
 export type AgendaFalsa = Agenda & {
@@ -34,6 +36,7 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     consultas: [],
     bloqueios: [],
     pacientes: [],
+    nomesAgendas: {},
     ...dados,
   };
   const chamadas: string[] = [];
@@ -65,7 +68,11 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     },
     async consultas({ de, ate, agendaId }) {
       entrar("consultas");
+      const nomesAgendas: Record<number, string> = {};
+      for (const c of d.consultas) nomesAgendas[c.agendaId] = c.profissional;
+      Object.assign(nomesAgendas, d.nomesAgendas);
       return {
+        nomesAgendas,
         consultas: d.consultas.filter(
           (c) => noPeriodo(c.inicio, de, ate) && (agendaId === undefined || c.agendaId === agendaId),
         ),

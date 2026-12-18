@@ -157,7 +157,11 @@ function ehFake(a: unknown): boolean {
   return typeof a === "object" && a !== null && (a as { fake?: unknown }).fake === true;
 }
 
-export function mapearEventos(json: unknown): { consultas: Consulta[]; bloqueios: Bloqueio[] } {
+export function mapearEventos(json: unknown): {
+  consultas: Consulta[];
+  bloqueios: Bloqueio[];
+  nomesAgendas: Record<number, string>;
+} {
   const d = validar(esquemaEventos, json, "eventos");
   const profissionais = Object.fromEntries(
     Object.values(d.schedules ?? {}).map((s) => [s.id, s.displayName || s.name || String(s.id)]),
@@ -184,7 +188,7 @@ export function mapearEventos(json: unknown): { consultas: Consulta[]; bloqueios
     agendaIds: b.relatedSchedules ?? [],
     motivo: b.comments ?? null,
   }));
-  return { consultas, bloqueios };
+  return { consultas, bloqueios, nomesAgendas: profissionais };
 }
 
 // ---------- pacientes ----------

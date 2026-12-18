@@ -53,6 +53,15 @@ describe("mapear", () => {
     expect(cedo).toHaveLength(3);
   });
 
+  it("eventos: nomesAgendas = displayName || name da mesma resposta", () => {
+    const r = mapearEventos({
+      schedules: { a: { id: 7, displayName: "Sobrenome Teste, Nome", name: "x" }, b: { id: 8, displayName: "", name: "Outro, Fulano" } },
+      appointments: [],
+      blocks: [],
+    });
+    expect(r.nomesAgendas).toEqual({ 7: "Sobrenome Teste, Nome", 8: "Outro, Fulano" });
+  });
+
   it("eventos: tira fake e não traz observacoes", () => {
     const { consultas, bloqueios } = mapearEventos(ler("eventos"));
     expect(consultas).toHaveLength(1);
@@ -135,6 +144,6 @@ describe("mapear", () => {
     expect(mapearServicos([])).toEqual([]);
     expect(mapearPacientes([])).toEqual([]);
     expect(mapearHorarios({ days: [] }, agora)).toEqual([]);
-    expect(mapearEventos({ appointments: [], blocks: [] })).toEqual({ consultas: [], bloqueios: [] });
+    expect(mapearEventos({ appointments: [], blocks: [] })).toEqual({ consultas: [], bloqueios: [], nomesAgendas: {} });
   });
 });

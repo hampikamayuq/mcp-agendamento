@@ -64,3 +64,8 @@ test("espelho: CORES_JSON e STATUS_CANCELADA inválidos são erro com o nome da 
   expect(() => carregarConfig({ ...base, CORES_JSON: '{"a":1}' })).toThrow(/CORES_JSON/);
   expect(() => carregarConfig({ ...base, STATUS_CANCELADA: "3,x" })).toThrow(/STATUS_CANCELADA/);
 });
+
+test("espelho: chaves de CORES_JSON são normalizadas para minúsculas", () => {
+  const c = carregarConfig({ URL_PUBLICA: "https://a.b", GOOGLE_CALENDAR_ID: "cal", CORES_JSON: '{"Silva":"2","GÁLVEZ":"10"}' });
+  expect(c.espelho?.cores).toEqual({ silva: "2", gálvez: "10" });
+});

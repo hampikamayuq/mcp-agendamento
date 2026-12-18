@@ -44,7 +44,8 @@ function cores(env: NodeJS.ProcessEnv): Record<string, string> {
   ) {
     throw new Error("Variável CORES_JSON deve ser um objeto com valores em texto.");
   }
-  return obj as Record<string, string>;
+  // A busca põe só o nome da agenda em minúsculas; as chaves precisam estar iguais.
+  return Object.fromEntries(Object.entries(obj as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
 }
 
 function statusCancelada(env: NodeJS.ProcessEnv): number[] {

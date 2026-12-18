@@ -178,3 +178,33 @@ describe("espelhar", () => {
     await expect(espelhar(agendaCom(todas.slice(0, 29)), cal.cliente, cfg, agora)).resolves.toMatchObject({ apagar: 21 });
   });
 });
+
+describe("nomes vêm da resposta dos eventos, como no legado", () => {
+  test("consulta: título e descrição usam nomeDe(profissional) e cor pelo mesmo nome", () => {
+    const c = consulta(5, { profissional: "Sobrenome Teste, Nome", paciente: "Paciente Ficticio", servico: "Retorno" });
+    const e = planejar({ consultas: [c], bloqueios: [], nomes: {} }, [], { cores: { "sobrenome teste": "6" } }).criar[0]!;
+    expect(e.summary).toBe("Nome Sobrenome Teste · Paciente Ficticio — Retorno");
+    expect(e.description).toContain("Profissional: Nome Sobrenome Teste");
+    expect(e.colorId).toBe("6");
+  });
+
+  test("bloqueio: nomes vêm de nomesAgendas; sem entrada, usa o id", () => {
+    const b = (agendaIds: number[]) => ({ id: 1, inicio: "2026-12-21T10:00:00", fim: "2026-12-21T11:00:00", diaInteiro: false, agendaIds, motivo: null });
+    const nm = { 7: "Sobrenome Teste, Nome" };
+    expect(planejar({ consultas: [], bloqueios: [b([7])], nomes: nm }, []).criar[0]!.summary).toBe("Bloqueio · Nome Sobrenome Teste");
+    expect(planejar({ consultas: [], bloqueios: [b([99])], nomes: nm }, []).criar[0]!.summary).toBe("Bloqueio · 99");
+  });
+
+  test("espelhar não chama listarProfissionais", async () => {
+    const agenda = agendaCom([consulta(5)]);
+    await espelhar(agenda, calendarioFalso().cliente, cfg, agora);
+    expect(agenda.chamadas).toEqual(["consultas"]);
+  });
+
+  test("trava conta doctoraliaIds distintos no denominador", async () => {
+    // 30 ids distintos + 40 repetições = 70 eventos; apagaria 30 de 30 distintos (>metade), mas só 30 de 70 brutos.
+    const distintos = Array.from({ length: 30 }, (_, i) => doGoogle(gerado(consulta(300 + i)), String(i)));
+    const repetidos = Array.from({ length: 40 }, (_, i) => doGoogle(gerado(consulta(300 + (i % 30))), `r${i}`));
+    await expect(espelhar(agendaCom([]), calendarioFalso([...distintos, ...repetidos]).cliente, cfg, agora)).rejects.toThrow("apagaria 30 de 30");
+  });
+});

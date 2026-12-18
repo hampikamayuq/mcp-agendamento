@@ -77,6 +77,7 @@ test("listar_consultas com 32 dias → ENTRADA_INVALIDA com '31 dias'", async ()
 test("listar_consultas aceita período no passado e devolve { consultas, bloqueios }", async () => {
   const r = await executarOperacao("listar_consultas", 2, { de: "2026-12-01", ate: "2026-12-15", agenda_id: 1 }, falsa, agora);
   expect(r).toMatchObject({ consultas: [{ id: 1 }], bloqueios: [{ id: 9 }] });
+  expect(Object.keys(r as object).sort()).toEqual(["bloqueios", "consultas"]);
 });
 
 test("buscar_horarios_livres devolve { horarios: HorarioLivre[] } sem nenhum campo de paciente", async () => {
