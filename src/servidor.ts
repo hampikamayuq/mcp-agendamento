@@ -108,6 +108,11 @@ export function criarApp(config: Config, agenda: Agenda, deps: DependenciasApp =
   return app;
 }
 
+/** O espelho apaga eventos reais do Google: nunca roda com o adaptador falso. */
+export function deveEspelhar(config: Config): boolean {
+  return config.espelho !== null && config.adaptador === "sessao";
+}
+
 /** Processo: compõe a agenda de produção, sobe o Express e o espelho. */
 export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ parar(): Promise<void> }> {
   const config = carregarConfig(env);
@@ -137,8 +142,9 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
     .then(() => console.log("aquecimento: ok"))
     .catch((e: unknown) => console.log(`aquecimento: falhou ${codigoOuNome(e)}`));
 
-  let espelho: { parar(): void } | null = null;
-  const cliente = config.espelho ? criarClienteGoogle(config.espelho.pastaCredenciais) : null;
+  let espelho: { parar(): Promise<void> } | null = null;
+  if (config.espelho && !deveEspelhar(config)) console.warn("espelho: desligado (ADAPTADOR=falso)");
+  const cliente = config.espelho && deveEspelhar(config) ? criarClienteGoogle(config.espelho.pastaCredenciais) : null;
   if (config.espelho && cliente) {
     const cfg = config.espelho;
     espelho = agendarEspelho(async () => {
@@ -155,11 +161,12 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
   let encerrando: Promise<void> | null = null;
   const parar = (): Promise<void> =>
     (encerrando ??= (async () => {
-      espelho?.parar();
+      const espera = espelho?.parar();
       await new Promise<void>((r) => {
         servidor.close(() => r());
         servidor.closeAllConnections();
       });
+      await espera;
       await auditoria.descarregar();
       await navegador?.fechar();
     })());

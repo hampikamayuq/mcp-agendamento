@@ -46,4 +46,37 @@ describe("agendarEspelho", () => {
     expect(executar).toHaveBeenCalledTimes(2);
     a.parar();
   });
+
+  it("parar() espera a rodada em andamento e não deixa outra começar", async () => {
+    let fim = false;
+    const executar = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      fim = true;
+    });
+    const a = agendarEspelho(executar, 1000);
+    await vi.advanceTimersByTimeAsync(500);
+    let resolvido = false;
+    const p = a.parar().then(() => (resolvido = true));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(resolvido).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    await p;
+    expect(fim).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(executar).toHaveBeenCalledTimes(1);
+  });
+
+  it("parar() desiste de esperar após 60 s", async () => {
+    const a = agendarEspelho(() => new Promise(() => {}), 1000);
+    await vi.advanceTimersByTimeAsync(10);
+    const p = a.parar();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it("parar() sem rodada em andamento resolve já", async () => {
+    const a = agendarEspelho(async () => {}, 1000);
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(a.parar()).resolves.toBeUndefined();
+  });
 });

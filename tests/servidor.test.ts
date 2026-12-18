@@ -10,7 +10,7 @@ import { criarAgendaFalsa } from "../src/agenda/falso.js";
 import { criarAuditoria } from "../src/auditoria.js";
 import { carregarConfig, type Config } from "../src/config.js";
 import { criarVerificador, gerarChave } from "../src/permissoes.js";
-import { criarApp } from "../src/servidor.js";
+import { criarApp, deveEspelhar } from "../src/servidor.js";
 
 const dataEm = (dias: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.now() + dias * 86400000));
@@ -153,5 +153,12 @@ describe("servidor", () => {
     }
     const fonte = await readFile(new URL("../src/servidor.ts", import.meta.url), "utf8");
     expect(fonte.split("\n").find((l) => l.startsWith("import "))).toBe('import "./fuso.js"; // primeiro: fixa TZ antes de qualquer outro módulo');
+  });
+
+  it("deveEspelhar: só com espelho configurado E adaptador sessao", () => {
+    const esp = { GOOGLE_CALENDAR_ID: "cal" };
+    expect(deveEspelhar(config({ ...esp, ADAPTADOR: "sessao" }))).toBe(true);
+    expect(deveEspelhar(config({ ...esp, ADAPTADOR: "falso" }))).toBe(false);
+    expect(deveEspelhar(config({ ADAPTADOR: "sessao" }))).toBe(false);
   });
 });
