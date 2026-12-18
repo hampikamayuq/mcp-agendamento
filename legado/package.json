@@ -1,0 +1,9 @@
+{
+  "name": "doctoralia-sync",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "googleapis": "^183.0.0",
+    "playwright": "^1.63.0"
+  }
+}
