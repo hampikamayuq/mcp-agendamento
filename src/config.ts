@@ -5,7 +5,7 @@ export interface Config {
   pastaPerfil: string; // PASTA_PERFIL, padrão ./perfil
   arquivoCredenciais: string; // ARQUIVO_CREDENCIAIS, padrão ./credenciais.json
   arquivoAuditoria: string; // ARQUIVO_AUDITORIA, padrão ./auditoria.jsonl
-  oauth: { emissor: URL; audiencia: string } | null; // OAUTH_EMISSOR + OAUTH_AUDIENCIA; null se ausentes
+  oauth: { emissor: URL; audiencia: string; exigirEmailVerificado: boolean } | null; // OAUTH_EMISSOR + OAUTH_AUDIENCIA; null se ausentes; OAUTH_EXIGIR_EMAIL_VERIFICADO (padrão true)
   espelho: { calendarioId: string; dias: number } | null; // GOOGLE_CALENDAR_ID, DIAS (padrão 30)
   aviso: { usuario: string; senhaApp: string; para: string[] } | null; // GMAIL_USUARIO, GMAIL_SENHA_APP, AVISO_PARA
 }
@@ -49,7 +49,17 @@ export function carregarConfig(env: NodeJS.ProcessEnv): Config {
   }
 
   const g = grupo(env, ["OAUTH_EMISSOR", "OAUTH_AUDIENCIA"]);
-  const oauth = g ? { emissor: url(env, "OAUTH_EMISSOR"), audiencia: g.OAUTH_AUDIENCIA! } : null;
+  const exigir = env.OAUTH_EXIGIR_EMAIL_VERIFICADO?.trim();
+  if (exigir && exigir !== "true" && exigir !== "false") {
+    throw new Error('Variável OAUTH_EXIGIR_EMAIL_VERIFICADO deve ser "true" ou "false".');
+  }
+  const oauth = g
+    ? {
+        emissor: url(env, "OAUTH_EMISSOR"),
+        audiencia: g.OAUTH_AUDIENCIA!,
+        exigirEmailVerificado: exigir !== "false",
+      }
+    : null;
 
   const calendarioId = env.GOOGLE_CALENDAR_ID?.trim();
   const espelho = calendarioId

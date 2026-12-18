@@ -63,15 +63,38 @@ function sha256Hex(texto: string): string {
   return createHash("sha256").update(texto).digest("hex");
 }
 
+function decodificarJson(segmento: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(segmento, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Três segmentos base64url e cabeçalho JSON com `alg` permitido. */
+function pareceJwt(token: string): boolean {
+  const partes = token.split(".");
+  if (partes.length !== 3) return false;
+  if (!partes.every((p, i) => (i === 2 && p === "") || /^[A-Za-z0-9_-]+$/.test(p))) return false;
+  const cab = decodificarJson(partes[0]!) as { alg?: unknown } | null;
+  return typeof cab?.alg === "string" && ALGORITMOS.includes(cab.alg);
+}
+
 /** Busca o jwks_uri nos metadados do emissor e monta o conjunto remoto (cache após o 1º sucesso). */
 function buscarChavesDoEmissor(emissor: URL): BuscarChaves {
   let cache: JWTVerifyGetKey | null = null;
   const base = emissor.href.replace(/\/+$/, "");
   return async () => {
     if (cache) return cache;
-    for (const caminho of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+    // RFC 8414 insere o caminho bem-conhecido entre o host e o caminho do emissor; OIDC acrescenta ao fim.
+    const alvos = [
+      emissor.origin + "/.well-known/oauth-authorization-server" + emissor.pathname.replace(/\/+$/, ""),
+      base + "/.well-known/oauth-authorization-server",
+      base + "/.well-known/openid-configuration",
+    ].filter((u, i, todos) => todos.indexOf(u) === i);
+    for (const alvo of alvos) {
       try {
-        const resp = await fetch(base + caminho, { signal: AbortSignal.timeout(5000) });
+        const resp = await fetch(alvo, { signal: AbortSignal.timeout(5000) });
         if (!resp.ok) continue;
         const meta = (await resp.json()) as { jwks_uri?: unknown };
         if (typeof meta.jwks_uri !== "string") continue;
@@ -111,13 +134,15 @@ export function criarVerificador(
   }
 
   async function porJwt(token: string): Promise<Identidade | null> {
-    if (!oauth || !obterChaves) return null;
+    if (!oauth || !obterChaves || !pareceJwt(token)) return null;
+    const href = oauth.emissor.href;
     const { payload } = await jwtVerify(token, (await obterChaves()) as JWTVerifyGetKey, {
-      issuer: oauth.emissor.href,
+      issuer: [href, href.replace(/\/$/, "")],
       audience: oauth.audiencia,
       algorithms: ALGORITMOS,
     });
-    if (typeof payload.email !== "string" || payload.email_verified === false) return null;
+    if (typeof payload.email !== "string") return null;
+    if (oauth.exigirEmailVerificado ? payload.email_verified !== true : payload.email_verified === false) return null;
     const email = payload.email.trim().toLowerCase();
     const nivel = emails.get(email);
     return nivel ? { id: email, nivel, via: "oauth" } : null;

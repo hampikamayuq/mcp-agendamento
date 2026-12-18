@@ -8,7 +8,7 @@ import { criarVerificador, gerarChave, lerCredenciais, type ArquivoCredenciais }
 
 const EMISSOR = new URL("https://auth.exemplo.test/");
 const AUD = "agenda-teste";
-const oauth = { emissor: EMISSOR, audiencia: AUD };
+const oauth = { emissor: EMISSOR, audiencia: AUD, exigirEmailVerificado: true };
 
 let privada: CryptoKey;
 let outraPrivada: CryptoKey;
@@ -16,7 +16,7 @@ let conjunto: ReturnType<typeof createLocalJWKSet>;
 const buscarChaves = () => conjunto;
 
 async function jwt(claims: Record<string, unknown>, opc: { chave?: CryptoKey; aud?: string; exp?: string | number; alg?: string; iss?: string } = {}) {
-  return new SignJWT(claims)
+  return new SignJWT({ email_verified: true, ...claims })
     .setProtectedHeader({ alg: opc.alg ?? "ES256", kid: "k1" })
     .setIssuer(opc.iss ?? EMISSOR.href)
     .setAudience(opc.aud ?? AUD)
@@ -65,6 +65,35 @@ describe("OAuth (JWT)", () => {
   it("e-mail na lista (sem diferenciar maiúsculas) dá identidade oauth", async () => {
     const t = await jwt({ email: "DONO@exemplo.COM" });
     expect(await v.verificar(t)).toEqual({ id: "dono@exemplo.com", nivel: 3, via: "oauth" });
+  });
+  it("emissor sem barra final no iss é aceito (e com barra também)", async () => {
+    const sem = criarVerificador(arq, { ...oauth, emissor: new URL("https://auth.exemplo.test") }, buscarChaves);
+    const t = await jwt({ email: "dono@exemplo.com" }, { iss: "https://auth.exemplo.test" });
+    expect(await sem.verificar(t)).toMatchObject({ nivel: 3 });
+    expect(await sem.verificar(await jwt({ email: "dono@exemplo.com" }, { iss: "https://auth.exemplo.test/" }))).toMatchObject({ nivel: 3 });
+  });
+  it("emissor com caminho aceita o iss sem barra final", async () => {
+    const com = criarVerificador(arq, { ...oauth, emissor: new URL("https://idp.exemplo.test/realms/x") }, buscarChaves);
+    const t = await jwt({ email: "dono@exemplo.com" }, { iss: "https://idp.exemplo.test/realms/x" });
+    expect(await com.verificar(t)).toMatchObject({ nivel: 3 });
+  });
+  it("sem a claim email_verified: null por padrão, identidade com a flag desligada", async () => {
+    const t = await new SignJWT({ email: "dono@exemplo.com" })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" })
+      .setIssuer(EMISSOR.href).setAudience(AUD).setExpirationTime("5m").sign(privada);
+    expect(await v.verificar(t)).toBeNull();
+    const frouxo = criarVerificador(arq, { ...oauth, exigirEmailVerificado: false }, buscarChaves);
+    expect(await frouxo.verificar(t)).toMatchObject({ nivel: 3 });
+    expect(await frouxo.verificar(await jwt({ email: "dono@exemplo.com", email_verified: false }))).toBeNull();
+  });
+  it("token que não tem forma de JWT não chama buscarChaves", async () => {
+    let chamadas = 0;
+    const espiao = criarVerificador(arq, oauth, () => { chamadas++; return conjunto; });
+    const b = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    for (const t of ["lixo", "a.b", "a.b.c.d", "a.b.c", `${b({ alg: "HS256" })}.${b({})}.x`, `${b({ alg: "none" })}.${b({})}.`, `${b({})}.${b({})}.x`]) {
+      expect(await espiao.verificar(t)).toBeNull();
+    }
+    expect(chamadas).toBe(0);
   });
   it("e-mail fora da lista dá null", async () => {
     expect(await v.verificar(await jwt({ email: "estranho@exemplo.com" }))).toBeNull();

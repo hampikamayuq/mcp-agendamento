@@ -19,3 +19,21 @@ test("OAUTH pela metade é erro", () => {
     carregarConfig({ URL_PUBLICA: "https://a.b", OAUTH_EMISSOR: "https://x.y" }),
   ).toThrow(/OAUTH_AUDIENCIA/);
 });
+
+test("OAUTH exige e-mail verificado por padrão", () => {
+  const base = { URL_PUBLICA: "https://a.b", OAUTH_EMISSOR: "https://x.y", OAUTH_AUDIENCIA: "aud" };
+  expect(carregarConfig(base).oauth?.exigirEmailVerificado).toBe(true);
+  expect(carregarConfig({ ...base, OAUTH_EXIGIR_EMAIL_VERIFICADO: "true" }).oauth?.exigirEmailVerificado).toBe(true);
+  expect(carregarConfig({ ...base, OAUTH_EXIGIR_EMAIL_VERIFICADO: "false" }).oauth?.exigirEmailVerificado).toBe(false);
+});
+
+test("OAUTH_EXIGIR_EMAIL_VERIFICADO com valor estranho é erro com o nome da variável", () => {
+  expect(() =>
+    carregarConfig({
+      URL_PUBLICA: "https://a.b",
+      OAUTH_EMISSOR: "https://x.y",
+      OAUTH_AUDIENCIA: "aud",
+      OAUTH_EXIGIR_EMAIL_VERIFICADO: "talvez",
+    }),
+  ).toThrow(/OAUTH_EXIGIR_EMAIL_VERIFICADO/);
+});
