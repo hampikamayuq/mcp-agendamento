@@ -113,11 +113,39 @@ export function deveEspelhar(config: Config): boolean {
   return config.espelho !== null && config.adaptador === "sessao";
 }
 
+type Cliente = ReturnType<typeof criarClienteGoogle>;
+
+/**
+ * Cliente do Google para o espelho, ou null (servidor segue sem espelho). Nunca lança e nunca registra o texto do erro:
+ * arquivo malformado pode citar pedaços da credencial.
+ */
+export function prepararCliente(
+  config: Config,
+  criar: (pasta: string) => Cliente = criarClienteGoogle,
+  log: (linha: string) => void = (l) => console.log(l),
+): Cliente {
+  if (!config.espelho) return null;
+  if (!deveEspelhar(config)) {
+    log("espelho: desligado (ADAPTADOR=falso)");
+    return null;
+  }
+  try {
+    const cliente = criar(config.espelho.pastaCredenciais);
+    if (!cliente) log("espelho: desligado (credenciais do Google não encontradas)");
+    return cliente;
+  } catch {
+    log("espelho: desligado (credenciais do Google ilegíveis)");
+    return null;
+  }
+}
+
 /** Processo: compõe a agenda de produção, sobe o Express e o espelho. */
 export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ parar(): Promise<void> }> {
   const config = carregarConfig(env);
   const auditoria = criarAuditoria(config.arquivoAuditoria);
   const avisador = criarAvisador(config.aviso);
+
+  const cliente = prepararCliente(config); // antes do Chrome: falha aqui não deve custar um relançamento
 
   let navegador: Navegador | null = null;
   let agenda: Agenda;
@@ -143,8 +171,6 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
     .catch((e: unknown) => console.log(`aquecimento: falhou ${codigoOuNome(e)}`));
 
   let espelho: { parar(): Promise<void> } | null = null;
-  if (config.espelho && !deveEspelhar(config)) console.warn("espelho: desligado (ADAPTADOR=falso)");
-  const cliente = config.espelho && deveEspelhar(config) ? criarClienteGoogle(config.espelho.pastaCredenciais) : null;
   if (config.espelho && cliente) {
     const cfg = config.espelho;
     espelho = agendarEspelho(async () => {

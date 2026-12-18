@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
@@ -10,7 +10,7 @@ import { criarAgendaFalsa } from "../src/agenda/falso.js";
 import { criarAuditoria } from "../src/auditoria.js";
 import { carregarConfig, type Config } from "../src/config.js";
 import { criarVerificador, gerarChave } from "../src/permissoes.js";
-import { criarApp, deveEspelhar } from "../src/servidor.js";
+import { criarApp, deveEspelhar, prepararCliente } from "../src/servidor.js";
 
 const dataEm = (dias: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.now() + dias * 86400000));
@@ -160,5 +160,53 @@ describe("servidor", () => {
     expect(deveEspelhar(config({ ...esp, ADAPTADOR: "sessao" }))).toBe(true);
     expect(deveEspelhar(config({ ...esp, ADAPTADOR: "falso" }))).toBe(false);
     expect(deveEspelhar(config({ ADAPTADOR: "sessao" }))).toBe(false);
+  });
+
+  describe("prepararCliente", () => {
+    const esp = { GOOGLE_CALENDAR_ID: "cal", ADAPTADOR: "sessao" };
+
+    it("credenciais ausentes: registra a linha fixa e segue sem espelho", () => {
+      const linhas: string[] = [];
+      const c = prepararCliente(config({ ...esp, PASTA_GOOGLE: join(dir, "nao-existe") }), undefined, (l) => linhas.push(l));
+      expect(c).toBeNull();
+      expect(linhas).toEqual(["espelho: desligado (credenciais do Google não encontradas)"]);
+    });
+
+    it("arquivo malformado: não lança, registra linha fixa sem texto do erro", async () => {
+      await writeFile(join(dir, "google-oauth-client.json"), '{"installed": {"client_secret": "SEGREDO-123"');
+      await writeFile(join(dir, "google-token.json"), "{}");
+      const linhas: string[] = [];
+      const c = prepararCliente(config({ ...esp, PASTA_GOOGLE: dir }), undefined, (l) => linhas.push(l));
+      expect(c).toBeNull();
+      expect(linhas).toEqual(["espelho: desligado (credenciais do Google ilegíveis)"]);
+      expect(linhas.join("\n")).not.toContain("SEGREDO");
+    });
+
+    it("erro com texto da credencial no criador: a linha não o repete", () => {
+      const linhas: string[] = [];
+      const c = prepararCliente(
+        config(esp),
+        () => {
+          throw new Error("Unexpected token SEGREDO-123");
+        },
+        (l) => linhas.push(l),
+      );
+      expect(c).toBeNull();
+      expect(linhas.join("")).not.toContain("SEGREDO");
+    });
+
+    it("sem espelho configurado: nada a registrar", () => {
+      const linhas: string[] = [];
+      expect(prepararCliente(config({ ADAPTADOR: "sessao" }), undefined, (l) => linhas.push(l))).toBeNull();
+      expect(linhas).toEqual([]);
+    });
+
+    it("ADAPTADOR=falso com espelho configurado: linha de desligado, sem tocar nos arquivos", () => {
+      const linhas: string[] = [];
+      const criar = vi.fn();
+      expect(prepararCliente(config({ GOOGLE_CALENDAR_ID: "cal", ADAPTADOR: "falso" }), criar, (l) => linhas.push(l))).toBeNull();
+      expect(criar).not.toHaveBeenCalled();
+      expect(linhas).toEqual(["espelho: desligado (ADAPTADOR=falso)"]);
+    });
   });
 });
