@@ -23,9 +23,14 @@ const MANTER = [
 const MSG_SESSAO = "A agenda está indisponível no momento; a equipe foi avisada.";
 const MSG_FORA = "O Doctoralia não respondeu; tente de novo em alguns minutos.";
 
-/** Devolve o JSON da resposta ou lança o ErroAgenda certo. 401/403 = sessão caída. */
+/** Só a mensagem do erro, com prefixo fixo; nunca corpo, URL com consulta ou cabeçalhos. */
+function registrar(e: unknown): void {
+  console.error(`[navegador] ${e instanceof Error ? e.message : String(e)}`);
+}
+
+/** Devolve o JSON da resposta ou lança o ErroAgenda certo. 401/403 e redirecionamento (login) = sessão caída. */
 export function classificarResposta(status: number, corpo: string): unknown {
-  if (status === 401 || status === 403) throw new ErroAgenda("SESSAO_EXPIRADA", MSG_SESSAO);
+  if (status === 401 || status === 403 || (status >= 300 && status < 400)) throw new ErroAgenda("SESSAO_EXPIRADA", MSG_SESSAO);
   if (status < 200 || status >= 300) throw new ErroAgenda("DOCTORALIA_FORA", MSG_FORA);
   try {
     return JSON.parse(corpo);
@@ -38,8 +43,10 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
   let contexto: Promise<{ ctx: BrowserContext; pagina: Page }> | null = null;
   let cabecalhos: Promise<Record<string, string>> | null = null;
   let jaNavegou = false;
+  let fechado = false;
 
   function abrir() {
+    if (fechado) return Promise.reject(new ErroAgenda("DOCTORALIA_FORA", MSG_FORA));
     contexto ??= (async () => {
       for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
         fs.rmSync(path.join(pastaPerfil, f), { force: true });
@@ -49,8 +56,13 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
         headless: true,
         locale: "pt-BR",
       });
+      if (fechado) {
+        await ctx.close().catch(() => {});
+        throw new Error("navegador fechado durante a abertura");
+      }
       return { ctx, pagina: ctx.pages()[0] ?? (await ctx.newPage()) };
-    })().catch(() => {
+    })().catch((e) => {
+      registrar(e);
       contexto = null;
       throw new ErroAgenda("DOCTORALIA_FORA", MSG_FORA);
     });
@@ -68,8 +80,8 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
         if (jaNavegou) await pagina.reload();
         else await pagina.goto(PAGINA);
         jaNavegou = true;
-      } catch {
-        // a navegação falhou; o pedido abaixo não vai aparecer
+      } catch (e) {
+        registrar(e); // a navegação falhou; o pedido abaixo não vai aparecer
       }
       const req = await pedido;
       if (!req) throw new ErroAgenda("SESSAO_EXPIRADA", MSG_SESSAO);
@@ -84,11 +96,16 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
     caminho: string,
     opcoes?: { consulta?: Record<string, string>; corpo?: unknown },
   ): Promise<unknown> {
+    const captura = capturar();
+    // só descarta se ainda for a captura que falhou (várias falhas simultâneas = uma recarga)
+    const descartar = () => {
+      if (cabecalhos === captura) cabecalhos = null;
+    };
     let headers: Record<string, string>;
     try {
-      headers = await capturar();
+      headers = await captura;
     } catch (e) {
-      cabecalhos = null;
+      descartar();
       throw e;
     }
     const { ctx } = await abrir();
@@ -101,13 +118,20 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
         params: opcoes?.consulta,
         data: opcoes?.corpo,
         timeout: 30000,
+        maxRedirects: 0,
       });
       status = res.status();
       corpo = await res.text();
     } catch (e) {
+      registrar(e);
       throw new ErroAgenda("DOCTORALIA_FORA", MSG_FORA);
     }
-    return classificarResposta(status, corpo);
+    try {
+      return classificarResposta(status, corpo);
+    } catch (e) {
+      if (e instanceof ErroAgenda && e.codigo === "SESSAO_EXPIRADA") descartar();
+      throw e;
+    }
   }
 
   return {
@@ -116,11 +140,12 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
         return await uma(metodo, caminho, opcoes);
       } catch (e) {
         if (!(e instanceof ErroAgenda) || e.codigo !== "SESSAO_EXPIRADA") throw e;
-        cabecalhos = null; // descarta e recarrega a página uma vez
+        // a captura que falhou já foi descartada em uma(); recarrega a página uma vez
         return uma(metodo, caminho, opcoes);
       }
     },
     async fechar() {
+      fechado = true;
       const c = contexto;
       contexto = null;
       cabecalhos = null;

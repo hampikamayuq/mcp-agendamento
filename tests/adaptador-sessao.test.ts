@@ -129,6 +129,12 @@ describe("classificarResposta", () => {
     expect(codigo(() => classificarResposta(403, "{}"))).toBe("SESSAO_EXPIRADA");
   });
 
+  it("redirecionamentos 3xx (login) sinalizam sessão caída", () => {
+    for (const st of [301, 302, 307]) {
+      expect(codigo(() => classificarResposta(st, ""))).toBe("SESSAO_EXPIRADA");
+    }
+  });
+
   it("5xx e corpo não-JSON viram DOCTORALIA_FORA, com as mensagens fixas", () => {
     expect(codigo(() => classificarResposta(500, "{}"))).toBe("DOCTORALIA_FORA");
     expect(codigo(() => classificarResposta(503, "x"))).toBe("DOCTORALIA_FORA");
