@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { criarAgendaSessao } from "../src/agenda/sessao/adaptador.js";
-import { classificarResposta, type Navegador } from "../src/agenda/sessao/navegador.js";
+import { classificarResposta, mensagemSegura, type Navegador } from "../src/agenda/sessao/navegador.js";
 import { parametrosBuscaPaciente, parametrosHorarios } from "../src/agenda/sessao/parametros.js";
 import { ErroAgenda } from "../src/agenda/tipos.js";
 
@@ -146,5 +146,28 @@ describe("classificarResposta", () => {
   it("JSON válido devolve o valor lido", () => {
     expect(classificarResposta(200, '{"a":[1]}')).toEqual({ a: [1] });
     expect(classificarResposta(200, "[]")).toEqual([]);
+  });
+});
+
+describe("mensagemSegura", () => {
+  it("corta o Call log e não deixa token nem consulta", () => {
+    const e = new Error(
+      "apiRequestContext.fetch: Timeout 30000ms exceeded.\nCall log:\n  - → GET https://x/api/patients/search?query=maria\n  - authorization: Bearer abc123",
+    );
+    const m = mensagemSegura(e);
+    expect(m).toContain("Timeout");
+    for (const proibido of ["Bearer", "abc123", "maria", "Call log"]) expect(m).not.toContain(proibido);
+  });
+
+  it("remove a consulta de URL numa linha só", () => {
+    const m = mensagemSegura(new Error("net::ERR at https://x/a?query=maria ok"));
+    expect(m).not.toContain("maria");
+    expect(m).toContain("ok");
+  });
+
+  it("aceita valor que não é Error e limita o tamanho", () => {
+    expect(() => mensagemSegura("falhou")).not.toThrow();
+    expect(() => mensagemSegura(undefined)).not.toThrow();
+    expect(mensagemSegura(new Error("a".repeat(500))).length).toBeLessThanOrEqual(200);
   });
 });

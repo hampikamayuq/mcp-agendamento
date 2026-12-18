@@ -23,9 +23,17 @@ const MANTER = [
 const MSG_SESSAO = "A agenda está indisponível no momento; a equipe foi avisada.";
 const MSG_FORA = "O Doctoralia não respondeu; tente de novo em alguns minutos.";
 
-/** Só a mensagem do erro, com prefixo fixo; nunca corpo, URL com consulta ou cabeçalhos. */
+/** Primeira linha da mensagem, sem "Call log:", sem consulta de URL, até 200 caracteres. */
+export function mensagemSegura(e: unknown): string {
+  const bruta = e instanceof Error ? e.message : String(e);
+  const semLog = bruta.split("Call log:")[0] ?? "";
+  const primeira = semLog.split(/\r?\n/)[0] ?? "";
+  return primeira.replace(/\?\S*/g, "").slice(0, 200);
+}
+
+/** Nunca corpo, URL com consulta ou cabeçalhos: só a mensagem segura, com prefixo fixo. */
 function registrar(e: unknown): void {
-  console.error(`[navegador] ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`[navegador] ${mensagemSegura(e)}`);
 }
 
 /** Devolve o JSON da resposta ou lança o ErroAgenda certo. 401/403 e redirecionamento (login) = sessão caída. */
