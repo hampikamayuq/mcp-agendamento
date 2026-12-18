@@ -1,0 +1,18 @@
+[Unit]
+Description=Servidor MCP/HTTP da agenda Doctoralia
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=robo
+WorkingDirectory=/home/robo/mcp-agendamento
+EnvironmentFile=/home/robo/mcp-agendamento/.env
+ExecStart=/usr/bin/node dist/servidor.js
+Restart=on-failure
+RestartSec=10
+# O servidor espera até 60 s por uma cópia do espelho em andamento antes de sair.
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

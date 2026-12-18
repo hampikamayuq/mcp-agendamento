@@ -1,0 +1,248 @@
+# Publicar o servidor da agenda na VPS
+
+Este roteiro coloca o servidor no ar em **https://agenda.dermatocopacabana.com.br**.
+Siga os passos na ordem. Cada passo diz o que digitar e o que você deve ver.
+
+> **Confirme antes de começar:** o endereço `agenda.dermatocopacabana.com.br` é uma
+> suposição. Se você quiser outro endereço, troque-o em todo este roteiro, no arquivo
+> `deploy/Caddyfile` e na linha `URL_PUBLICA` do `.env` (passo 3). O endereço precisa
+> apontar para o IP da VPS (um registro "A" no painel onde o domínio está registrado).
+
+Convenções: comandos em caixa cinza são para copiar e colar no terminal da VPS, a
+não ser que o passo diga "no seu computador". `usuario@SEU_SERVIDOR` é o seu acesso à
+VPS (o usuário e o endereço que você já usa para entrar nela).
+
+---
+
+## 1. Instalar o Node 22 e o Google Chrome
+
+Entre na VPS (`ssh usuario@SEU_SERVIDOR`) e rode:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+sudo apt-get install -y /tmp/chrome.deb
+```
+
+Conferir: `node --version` mostra algo que começa com `v22` e
+`google-chrome --version` mostra o número da versão.
+
+Se o usuário `robo` ainda não existir na VPS (ele já existe se o robô antigo roda aí),
+crie-o: `sudo adduser --disabled-password --gecos "" robo`.
+
+## 2. Baixar o projeto e montar
+
+```bash
+sudo -iu robo
+git clone URL_DO_REPOSITORIO /home/robo/mcp-agendamento
+cd /home/robo/mcp-agendamento
+npm ci && npm run build
+```
+
+(Troque `URL_DO_REPOSITORIO` pelo endereço do repositório no GitHub.)
+
+Conferir: ao final aparece a pasta `dist` (`ls dist` lista `servidor.js`) e nenhuma
+mensagem de erro em vermelho.
+
+## 3. Criar o `.env` e as chaves de acesso
+
+Ainda como `robo`, na pasta `/home/robo/mcp-agendamento`:
+
+```bash
+cp .env.exemplo .env
+nano .env
+```
+
+Preencha no mínimo estas linhas (as demais podem ficar vazias):
+
+| Linha | O que colocar |
+|---|---|
+| `URL_PUBLICA` | `https://agenda.dermatocopacabana.com.br` |
+| `ADAPTADOR` | `sessao` (Doctoralia de verdade) |
+| `GOOGLE_CALENDAR_ID` | o id do Google Calendar do espelho (o mesmo que o robô antigo usa) |
+| `GMAIL_USUARIO`, `GMAIL_SENHA_APP`, `AVISO_PARA` | os três, para receber o e-mail de "sessão caiu" (ou nenhum) |
+
+Para salvar no `nano`: `Ctrl+O`, `Enter`, `Ctrl+X`.
+
+Agora crie as chaves de acesso. Cada agente (Claude, ChatGPT, Muse, o CRM) ganha a sua.
+Nível `1` só vê horários livres; nível `2` vê também consultas e pacientes.
+
+```bash
+cp credenciais.exemplo.json credenciais.json
+npm run gerar-chave -- agente-claude 1
+```
+
+O comando mostra duas coisas:
+
+1. `Chave (mostrada só desta vez, guarde-a): ...` — copie essa chave para um lugar
+   seguro (gerenciador de senhas). **Ela não aparece de novo.**
+2. Uma linha `{"id":"agente-claude","sha256":"...","nivel":1}` — cole essa linha dentro da
+   lista `"chaves"` do `credenciais.json` (`nano credenciais.json`), apagando a linha de
+   exemplo e separando as linhas com vírgula. Em `"emails"`, deixe o seu e-mail com nível `3`
+   (ou o que você usa para entrar pelo Claude/ChatGPT).
+
+Repita o `npm run gerar-chave` para cada agente.
+
+## 4. Copiar a sessão do Doctoralia e as chaves do Google
+
+Ainda como `robo`, copie da pasta do robô antigo (`/home/robo/doctoralia-sync`). **Não
+apague a pasta antiga**: o script de relogin ainda usa o buscador de código do Gmail
+que está nela.
+
+```bash
+cp -r /home/robo/doctoralia-sync/perfil /home/robo/mcp-agendamento/perfil
+cp /home/robo/doctoralia-sync/google-*.json /home/robo/mcp-agendamento/
+ls /home/robo/mcp-agendamento/google-*.json
+```
+
+Conferir: o `ls` lista os dois arquivos `google-*.json` (por exemplo
+`google-oauth-client.json` e `google-token.json`).
+
+## 5. Desligar o robô antigo (não pule!)
+
+O robô antigo e o servidor novo usam o mesmo perfil do Chrome e escrevem no mesmo
+Google Calendar. Se os dois ficarem ligados, um atrapalha o outro e o calendário pode
+ficar bagunçado. Como `robo`:
+
+```bash
+crontab -e
+```
+
+Apague a linha que chama `rodar.sh` (algo como `*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`),
+salve e saia. Conferir: `crontab -l` não mostra mais nenhuma linha com `rodar.sh`.
+
+## 6. Instalar e iniciar o serviço
+
+Saia do usuário `robo` (`exit`) e, como seu usuário normal:
+
+```bash
+sudo cp /home/robo/mcp-agendamento/deploy/agenda.service /etc/systemd/system/agenda.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now agenda
+sleep 5
+curl http://127.0.0.1:8787/saude
+```
+
+Conferir: o `curl` responde `{"ok":true}`. Se não responder, veja o que houve com
+`journalctl -u agenda -n 50`.
+
+## 7. Configurar o endereço público (HTTPS)
+
+**Se a VPS ainda não tem proxy** (nem Caddy nem nginx), use o Caddy:
+
+```bash
+sudo apt-get install -y caddy
+sudo cp /home/robo/mcp-agendamento/deploy/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+```
+
+O Caddy busca o certificado HTTPS sozinho; as portas 80 e 443 precisam estar abertas.
+
+**Se a VPS já usa nginx** (o CRM está nela), não instale o Caddy: acrescente este bloco
+a um arquivo novo em `/etc/nginx/sites-available/agenda`:
+
+```nginx
+server {
+    server_name agenda.dermatocopacabana.com.br;
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+Depois:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/agenda /etc/nginx/sites-enabled/agenda
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d agenda.dermatocopacabana.com.br
+```
+
+(O `certbot` coloca o HTTPS. Se ele não estiver instalado: `sudo apt-get install -y certbot python3-certbot-nginx`.)
+
+Use o que já existe na VPS; não rode os dois proxies ao mesmo tempo.
+
+Conferir, **no seu computador**: abra no navegador
+`https://agenda.dermatocopacabana.com.br/saude`. Deve aparecer `{"ok":true}` e o cadeado
+de HTTPS.
+
+## 8. Testar com uma chave
+
+No seu computador (troque `SUA_CHAVE` pela chave do passo 3):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer SUA_CHAVE" -H "Content-Type: application/json" -d '{}' \
+  https://agenda.dermatocopacabana.com.br/api/v1/estado_do_acesso
+curl -s -X POST -H "Authorization: Bearer SUA_CHAVE" -H "Content-Type: application/json" -d '{}' \
+  https://agenda.dermatocopacabana.com.br/api/v1/listar_profissionais
+```
+
+Conferir:
+
+- O primeiro responde algo com `"ok":true` dentro de `"dados"`.
+  **Logo depois de ligar o serviço, o servidor faz a primeira leitura da agenda e pode
+  responder `"ok":false` por alguns segundos.** Isso é normal: espere uns 30 segundos e
+  repita. Só se continuar `false` depois de 2 minutos é que há problema (provavelmente a
+  sessão do Doctoralia caiu: veja "Quando a sessão cair" no fim).
+- O segundo lista os profissionais da clínica.
+
+## 9. Conferir o espelho no Google Calendar
+
+O espelho copia a agenda para o Google Calendar a cada 15 minutos, **somente** com
+`ADAPTADOR=sessao` e `GOOGLE_CALENDAR_ID` preenchido. Na VPS:
+
+```bash
+journalctl -u agenda --since "20 minutes ago" | grep espelho
+```
+
+Conferir: aparece uma linha do tipo `espelho: criar 0, atualizar 0, apagar 0`
+(os números podem ser outros; na primeira vez em que o espelho novo roda costuma ser
+tudo 0 porque o robô antigo já copiou). Outras linhas possíveis:
+
+- `espelho: desligado (ADAPTADOR=falso)` — o `.env` está com `ADAPTADOR=falso`. Troque
+  para `sessao` e reinicie: `sudo systemctl restart agenda`.
+- `espelho: falhou ...` — o espelho tentou e deu erro; mande a linha para quem cuida do sistema.
+- nenhuma linha `espelho:` — o `GOOGLE_CALENDAR_ID` está vazio no `.env`.
+
+Se a primeira linha ainda não apareceu, espere até 15 minutos e repita o comando.
+Depois abra o Google Calendar e confira que as consultas de hoje estão lá.
+
+## 10. Como voltar atrás
+
+Se algo der errado e você quiser voltar ao robô antigo:
+
+```bash
+sudo systemctl disable --now agenda
+sudo -iu robo crontab -e
+```
+
+No `crontab`, devolva a linha que você apagou no passo 5 (`*/15 * * * * /home/robo/doctoralia-sync/rodar.sh`).
+**Nunca deixe o serviço novo e a linha do cron ligados juntos.**
+
+---
+
+## Quando a sessão do Doctoralia cair
+
+O Doctoralia derruba a sessão do robô de vez em quando. Você recebe um e-mail
+"sessão caiu", ou o `estado_do_acesso` fica `"ok":false` por mais de 2 minutos. Para
+refazer o login, **no seu computador**, dentro da pasta do projeto (precisa de
+`npm ci` feito uma vez e de um arquivo `.env` local com `DOCTORALIA_EMAIL=` o e-mail do
+robô no Doctoralia):
+
+```bash
+VPS=usuario@SEU_SERVIDOR CHAVE_TESTE=SUA_CHAVE ./scripts/relogar-daqui.sh
+```
+
+O script pede a senha do Doctoralia (não aparece ao digitar), abre uma janela do
+Chrome, entra sozinho, busca o código no Gmail do robô se pedirem, e você só resolve a
+verificação anti-robô se ela aparecer. Depois ele **para o serviço na VPS**, copia a
+sessão nova, **liga o serviço de novo** e testa por até 2 minutos. No final deve
+aparecer `Pronto: sessão renovada e o endereço público responde ok.`
+
+Se `VPS` não for informada, o script para com uma mensagem pedindo o endereço.
