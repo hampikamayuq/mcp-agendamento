@@ -10,7 +10,8 @@
     "build": "tsc",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "start": "node dist/servidor.js"
+    "start": "node dist/servidor.js",
+    "gerar-chave": "tsx scripts/gerar-chave.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/express": "^2.0.3",
