@@ -1,0 +1,23 @@
+{
+  "schedules": {
+    "1001": { "id": 1001, "displayName": "Dra. Teste Um", "name": "Profissional Teste Um" }
+  },
+  "appointments": [
+    {
+      "id": 9001, "start": "2026-12-18T11:00:00", "end": "2026-12-18T11:30:00", "scheduleId": 1001,
+      "title": "Paciente Teste Um", "serviceName": "Consulta Teste", "insuranceName": "Convenio Teste",
+      "status": 1, "attendance": 0, "isPatientFirstTime": true, "roomName": "Sala Teste",
+      "comments": "observacao fictícia que não deve sair", "fake": false
+    },
+    {
+      "id": 9002, "start": "2026-12-18T12:00:00", "end": "2026-12-18T12:30:00", "scheduleId": 1001,
+      "title": "Paciente Teste Dois", "serviceName": "Consulta Teste", "status": 1, "fake": true
+    }
+  ],
+  "blocks": [
+    {
+      "id": 7001, "start": "2026-12-18T15:00:00", "end": "2026-12-18T16:00:00", "allDay": false,
+      "relatedSchedules": [1001], "comments": "Reuniao teste"
+    }
+  ]
+}

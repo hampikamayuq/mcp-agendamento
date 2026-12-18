@@ -1,0 +1,4 @@
+[
+  { "id": 501, "name": "Consulta Teste", "duration": 30, "price": 350 },
+  { "id": 502, "name": "Retorno Teste", "duration": 15, "price": 0 }
+]

@@ -1,0 +1,4 @@
+[
+  { "id": 3001, "firstName": "Paciente", "lastName": "Teste Um", "phone": "21900000001", "email": "teste1@exemplo.invalid", "document": "00000000001", "birthDate": "2000-01-01" },
+  { "id": 3002, "firstName": "Paciente", "lastName": "Teste Dois", "phone": "", "email": "teste2@exemplo.invalid", "document": "00000000002", "birthDate": "2000-01-02" }
+]

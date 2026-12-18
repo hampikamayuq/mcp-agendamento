@@ -1,0 +1,5 @@
+[
+  { "id": 1001, "userFullName": "Dra. Profissional Teste Um", "displayName": "Dra. Teste Um", "facilityId": 11, "facilityName": "Unidade Teste Centro", "isVirtual": false, "active": true },
+  { "id": 1002, "userFullName": "Dr. Profissional Teste Dois", "displayName": "Dr. Teste Dois", "facilityId": 12, "facilityName": "Unidade Teste Online", "isVirtual": true, "active": true },
+  { "id": 1003, "userFullName": "Dr. Profissional Teste Tres", "displayName": "Dr. Teste Tres", "facilityId": 11, "facilityName": "Unidade Teste Centro", "isVirtual": false, "active": false }
+]

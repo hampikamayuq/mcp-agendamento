@@ -1,0 +1,202 @@
+import { z } from "zod/v4";
+import {
+  ErroAgenda,
+  type Bloqueio,
+  type Consulta,
+  type HorarioLivre,
+  type Paciente,
+  type Profissional,
+  type Servico,
+} from "../tipos.js";
+
+type NomePedido = "agendas" | "servicos" | "horarios" | "eventos" | "pacientes";
+
+function validar<T extends z.ZodType>(esquema: T, json: unknown, pedido: NomePedido): z.infer<T> {
+  const r = esquema.safeParse(json);
+  if (!r.success) {
+    throw new ErroAgenda("DOCTORALIA_FORA", `o Doctoralia respondeu num formato inesperado (${pedido})`);
+  }
+  return r.data;
+}
+
+const texto = z.string().nullish();
+
+// ---------- agendas ----------
+const esquemaAgendas = z.array(
+  z.object({
+    id: z.number(),
+    userFullName: z.string(),
+    facilityId: z.number(),
+    facilityName: z.string(),
+    isVirtual: z.boolean().nullish(),
+    active: z.boolean().nullish(),
+  }),
+);
+
+export function mapearProfissionais(json: unknown): Profissional[] {
+  return validar(esquemaAgendas, json, "agendas")
+    .filter((a) => a.active !== false)
+    .map((a) => ({
+      agendaId: a.id,
+      nome: a.userFullName,
+      especialidade: null,
+      unidade: a.facilityName,
+      unidadeId: a.facilityId,
+      teleconsulta: a.isVirtual === true,
+    }));
+}
+
+// ---------- serviços ----------
+const esquemaServicos = z.array(
+  z.object({
+    id: z.number(),
+    name: z.string(),
+    duration: z.number(),
+    price: z.number().nullish(),
+  }),
+);
+
+export function mapearServicos(json: unknown): Servico[] {
+  return validar(esquemaServicos, json, "servicos").map((s) => ({
+    id: s.id,
+    nome: s.name,
+    duracaoMin: s.duration,
+    preco: s.price ? s.price : null,
+  }));
+}
+
+// ---------- horários ----------
+const esquemaHorarios = z.object({
+  days: z.array(
+    z.object({
+      date: z.string(),
+      freeSlots: z.array(
+        z.object({
+          scheduleId: z.number(),
+          slots: z.array(
+            z.object({
+              start: z.string(),
+              end: z.string(),
+              isBusy: z.boolean().nullish(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+/** Hora local de São Paulo de `d`, como AAAA-MM-DDTHH:MM:SS (independe do TZ do processo). */
+function relogioSaoPaulo(d: Date): string {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(d);
+  const p = (t: string) => partes.find((x) => x.type === t)!.value;
+  return `${p("year")}-${p("month")}-${p("day")}T${p("hour")}:${p("minute")}:${p("second")}`;
+}
+
+export function mapearHorarios(json: unknown, agora: Date): HorarioLivre[] {
+  const dados = validar(esquemaHorarios, json, "horarios");
+  const limite = relogioSaoPaulo(agora);
+  const saida: HorarioLivre[] = [];
+  for (const dia of dados.days) {
+    for (const grupo of dia.freeSlots) {
+      for (const s of grupo.slots) {
+        if (s.isBusy) continue;
+        if (s.start < limite) continue;
+        saida.push({ agendaId: grupo.scheduleId, inicio: s.start, fim: s.end });
+      }
+    }
+  }
+  return saida;
+}
+
+// ---------- eventos ----------
+const esquemaEventos = z.object({
+  schedules: z
+    .record(z.string(), z.object({ id: z.number(), displayName: texto, name: texto }))
+    .nullish(),
+  appointments: z.array(
+    z.object({
+      id: z.number(),
+      start: z.string(),
+      end: z.string(),
+      scheduleId: z.number(),
+      title: texto,
+      serviceName: texto,
+      insuranceName: texto,
+      status: z.number(),
+      isPatientFirstTime: z.boolean().nullish(),
+      roomName: texto,
+      fake: z.boolean().nullish(),
+    }),
+  ),
+  blocks: z
+    .array(
+      z.object({
+        id: z.number(),
+        start: z.string(),
+        end: z.string(),
+        allDay: z.boolean().nullish(),
+        relatedSchedules: z.array(z.number()).nullish(),
+        comments: texto,
+      }),
+    )
+    .nullish(),
+});
+
+export function mapearEventos(json: unknown): { consultas: Consulta[]; bloqueios: Bloqueio[] } {
+  const d = validar(esquemaEventos, json, "eventos");
+  const profissionais = Object.fromEntries(
+    Object.values(d.schedules ?? {}).map((s) => [s.id, s.displayName || s.name || String(s.id)]),
+  );
+  const consultas = d.appointments
+    .filter((a) => !a.fake)
+    .map((a) => ({
+      id: a.id,
+      inicio: a.start,
+      fim: a.end,
+      agendaId: a.scheduleId,
+      profissional: profissionais[a.scheduleId] ?? String(a.scheduleId),
+      paciente: a.title ?? "",
+      servico: a.serviceName ?? null,
+      convenio: a.insuranceName ?? null,
+      status: a.status,
+      primeiraVez: a.isPatientFirstTime ?? false,
+      sala: a.roomName ?? null,
+    }));
+  const bloqueios = (d.blocks ?? []).map((b) => ({
+    id: b.id,
+    inicio: b.start,
+    fim: b.end,
+    diaInteiro: b.allDay ?? false,
+    agendaIds: b.relatedSchedules ?? [],
+    motivo: b.comments ?? null,
+  }));
+  return { consultas, bloqueios };
+}
+
+// ---------- pacientes ----------
+const esquemaPacientes = z.array(
+  z.object({
+    id: z.number(),
+    firstName: texto,
+    lastName: texto,
+    phone: texto,
+  }),
+);
+
+export function mapearPacientes(json: unknown): Paciente[] {
+  return validar(esquemaPacientes, json, "pacientes").map((p) => ({
+    id: p.id,
+    nome: `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim(),
+    telefone: p.phone ? p.phone : null,
+  }));
+}
