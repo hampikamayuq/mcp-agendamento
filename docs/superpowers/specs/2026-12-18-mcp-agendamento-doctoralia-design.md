@@ -1,6 +1,6 @@
 # MCP de agendamento Doctoralia — desenho
 
-Data: 2026-12-18 · Estado: aguardando aprovação
+Data: 2026-12-18 · Estado: aprovado para planejamento
 
 ## Intenção
 
@@ -18,8 +18,8 @@ hora com horário real e permitir que o dono da clínica opere a agenda por conv
 
 ## Objetivos
 
-1. Um único servidor MCP remoto, utilizável por Claude, ChatGPT, Muse e agentes que
-   só sabem mandar uma chave no cabeçalho.
+1. Um único servidor remoto com duas portas, MCP e HTTP simples (JSON), utilizável por
+   Claude, ChatGPT, Muse e agentes que só sabem fazer chamadas HTTP com uma chave.
 2. Leitura: profissionais, unidades, serviços, horários livres, consultas marcadas.
 3. Escrita: marcar, remarcar e cancelar, sempre em duas etapas (preparar e confirmar).
 4. A peça que fala com o Doctoralia é trocável: começa pela sessão de navegador que já
@@ -240,11 +240,19 @@ cá na etapa 1.
 - Valores exatos de limite de pedidos e de cache.
 - Qual provedor faz o login OAuth, desde que respeite a lista de e-mails.
 
-## Perguntas em aberto para o dono
+## Respostas do dono (2026-12-18)
 
-- O agente do CRM (Tawany) aceita ferramentas externas (MCP ou chamadas HTTP)? Isso
-  define como é a etapa 3 para ela.
-- O acesso de integração da Doctoralia já foi pedido?
+- **Duas portas de entrada.** O servidor expõe as mesmas operações por MCP e por HTTP
+  simples (JSON), com as mesmas credenciais e permissões. O CRM (Tawany) pode usar
+  qualquer uma das duas.
+- **Publicação.** O dono publica na VPS da clínica (72.61.25.171), sob o domínio
+  dermatocopacabana.com.br. O dono escreveu "dermatocopacana.com.br"; assumido como
+  erro de digitação, já que o CRM está em crm.dermatocopacabana.com.br. Subdomínio
+  proposto: `agenda.dermatocopacabana.com.br` (decisão do desenho, para conferir). O
+  plano termina com um roteiro de publicação para o dono executar.
+
+## Perguntas ainda em aberto
+
+- O acesso de integração da Doctoralia já foi pedido? (não bloqueia as etapas 1 a 3)
 - Existe, ou pode ser criada, uma agenda de teste no Doctoralia para validar a escrita?
-- Quem publica na VPS e em qual endereço público com HTTPS o servidor vai responder?
-  Sem acesso à VPS, o plano termina com um roteiro de publicação para quem tem.
+  (bloqueia só a etapa 2)
