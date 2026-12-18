@@ -1,6 +1,7 @@
 import {
   type Agenda,
   type EstadoAcesso,
+  type HorarioLivre,
   ErroAgenda,
 } from "../tipos.js";
 import {
@@ -12,6 +13,20 @@ import {
 } from "./mapear.js";
 import type { Navegador } from "./navegador.js";
 import { parametrosBuscaPaciente, parametrosHorarios } from "./parametros.js";
+
+const FORMATO_LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+const MSG_FORA = "O Doctoralia não respondeu; tente de novo em alguns minutos.";
+
+/** Confere o que o Doctoralia devolveu com o que foi pedido: a consulta de horários é um palpite não confirmado. */
+function conferirHorarios(
+  horarios: HorarioLivre[],
+  p: { agendaId: number; de: string; ate: string },
+): HorarioLivre[] {
+  for (const h of horarios) {
+    if (!FORMATO_LOCAL.test(h.inicio) || !FORMATO_LOCAL.test(h.fim)) throw new ErroAgenda("DOCTORALIA_FORA", MSG_FORA);
+  }
+  return horarios.filter((h) => h.agendaId === p.agendaId && h.inicio.slice(0, 10) >= p.de && h.inicio.slice(0, 10) <= p.ate);
+}
 
 export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => new Date()): Agenda {
   let ok = false;
@@ -29,7 +44,7 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
       ultimaLeitura = relogio().toISOString();
       return resultado;
     } catch (e) {
-      if (e instanceof ErroAgenda && e.codigo === "SESSAO_EXPIRADA") ok = false;
+      ok = false;
       throw e;
     }
   }
@@ -40,7 +55,7 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
     listarServicos: (agendaId) => ler("GET", `/api/v3/schedules/${agendaId}/services`, mapearServicos),
 
     horariosLivres: (p) =>
-      ler("GET", `/api/schedules/${p.agendaId}/slots`, (j) => mapearHorarios(j, relogio()), {
+      ler("GET", `/api/schedules/${p.agendaId}/slots`, (j) => conferirHorarios(mapearHorarios(j, relogio()), p), {
         consulta: parametrosHorarios(p),
       }),
 

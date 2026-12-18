@@ -42,12 +42,66 @@ describe("adaptador de sessão", () => {
 
   it("horariosLivres: GET /api/schedules/7/slots com os parâmetros de parametros.ts", async () => {
     const { nav, chamadas } = falso(() => ler("horarios"));
-    const p = { agendaId: 7, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
+    const p = { agendaId: 1001, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
     const r = await criarAgendaSessao(nav, agora).horariosLivres(p);
     expect(r).toHaveLength(2);
     expect(chamadas[0]!.metodo).toBe("GET");
-    expect(chamadas[0]!.caminho).toBe("/api/schedules/7/slots");
+    expect(chamadas[0]!.caminho).toBe("/api/schedules/1001/slots");
     expect(chamadas[0]!.opcoes?.consulta).toEqual(parametrosHorarios(p));
+  });
+
+  describe("horariosLivres confere o resultado com o pedido", () => {
+    const resposta = (slots: { scheduleId: number; start: string; end: string }[]) => ({
+      days: [
+        {
+          date: "2026-12-18",
+          freeSlots: slots.map((s) => ({
+            scheduleId: s.scheduleId,
+            slots: [{ start: s.start, end: s.end, isBusy: false, busyState: null }],
+          })),
+        },
+      ],
+    });
+    const p = { agendaId: 1001, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
+
+    it("descarta horários fora de de..ate ou de outra agenda", async () => {
+      const { nav } = falso(() =>
+        resposta([
+          { scheduleId: 1001, start: "2026-12-18T15:00:00", end: "2026-12-18T15:30:00" },
+          { scheduleId: 1001, start: "2026-12-21T09:00:00", end: "2026-12-21T09:30:00" },
+          { scheduleId: 1001, start: "2026-12-17T23:00:00", end: "2026-12-17T23:30:00" },
+          { scheduleId: 9999, start: "2026-12-19T09:00:00", end: "2026-12-19T09:30:00" },
+        ]),
+      );
+      const r = await criarAgendaSessao(nav, agora).horariosLivres(p);
+      expect(r).toEqual([{ agendaId: 1001, inicio: "2026-12-18T15:00:00", fim: "2026-12-18T15:30:00" }]);
+    });
+
+    it("formato de data inesperado vira DOCTORALIA_FORA, sem o conteúdo na mensagem", async () => {
+      const { nav } = falso(() =>
+        resposta([{ scheduleId: 1001, start: "2026-12-18T15:00:00Z", end: "SEGREDO-18/12" }]),
+      );
+      const e = await criarAgendaSessao(nav, agora)
+        .horariosLivres(p)
+        .catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(ErroAgenda);
+      expect((e as ErroAgenda).codigo).toBe("DOCTORALIA_FORA");
+      expect((e as ErroAgenda).message).not.toContain("SEGREDO");
+      expect((e as ErroAgenda).message).not.toContain("2026");
+    });
+
+    it("estado fica ok:false depois de um formato inesperado", async () => {
+      let ruim = false;
+      const { nav } = falso(() =>
+        ruim ? resposta([{ scheduleId: 1001, start: "x", end: "y" }]) : ler("agendas"),
+      );
+      const ag = criarAgendaSessao(nav, agora);
+      await ag.listarProfissionais();
+      expect((await ag.estado()).ok).toBe(true);
+      ruim = true;
+      await expect(ag.horariosLivres(p)).rejects.toMatchObject({ codigo: "DOCTORALIA_FORA" });
+      expect((await ag.estado()).ok).toBe(false);
+    });
   });
 
   it("consultas: POST /api/calendarevents; schedules vazio sem agendaId, [7] com", async () => {
@@ -87,6 +141,22 @@ describe("adaptador de sessão", () => {
     const e = await ag.estado();
     expect(e.ok).toBe(false);
     expect(e.adaptador).toBe("sessao");
+  });
+
+  it("estado: ok:false após qualquer leitura que falhe (DOCTORALIA_FORA), ok:true na próxima que der certo", async () => {
+    let cair = false;
+    const { nav } = falso(() => {
+      if (cair) throw new ErroAgenda("DOCTORALIA_FORA", "x");
+      return ler("agendas");
+    });
+    const ag = criarAgendaSessao(nav, agora);
+    await ag.listarProfissionais();
+    cair = true;
+    await expect(ag.listarProfissionais()).rejects.toMatchObject({ codigo: "DOCTORALIA_FORA" });
+    expect((await ag.estado()).ok).toBe(false);
+    cair = false;
+    await ag.listarProfissionais();
+    expect((await ag.estado()).ok).toBe(true);
   });
 
   it("SESSAO_EXPIRADA do navegador chega a quem chamou", async () => {
