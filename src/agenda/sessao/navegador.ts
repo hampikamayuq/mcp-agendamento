@@ -47,11 +47,16 @@ export function classificarResposta(status: number, corpo: string): unknown {
   }
 }
 
-export function abrirNavegador(pastaPerfil: string): Navegador {
+type Lancar = (pasta: string, opcoes: Parameters<typeof chromium.launchPersistentContext>[1]) => Promise<BrowserContext>;
+
+export function abrirNavegador(pastaPerfil: string, lancar: Lancar = (p, o) => chromium.launchPersistentContext(p, o)): Navegador {
   let contexto: Promise<{ ctx: BrowserContext; pagina: Page }> | null = null;
   let cabecalhos: Promise<Record<string, string>> | null = null;
   let jaNavegou = false;
   let fechado = false;
+  let ctxAtual: BrowserContext | null = null;
+  // Erros que vieram de uma resposta HTTP (só esses justificam recarregar e repetir).
+  const deResposta = new WeakSet<object>();
 
   function abrir() {
     if (fechado) return Promise.reject(new ErroAgenda("DOCTORALIA_FORA", MSG_FORA));
@@ -59,7 +64,7 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
       for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
         fs.rmSync(path.join(pastaPerfil, f), { force: true });
       }
-      const ctx = await chromium.launchPersistentContext(pastaPerfil, {
+      const ctx = await lancar(pastaPerfil, {
         channel: "chrome",
         headless: true,
         locale: "pt-BR",
@@ -68,6 +73,15 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
         await ctx.close().catch(() => {});
         throw new Error("navegador fechado durante a abertura");
       }
+      ctxAtual = ctx;
+      // Chrome morto (queda, kill): esquece tudo para a próxima chamada relançar e recapturar.
+      ctx.on("close", () => {
+        if (ctxAtual !== ctx) return;
+        ctxAtual = null;
+        contexto = null;
+        cabecalhos = null;
+        jaNavegou = false;
+      });
       return { ctx, pagina: ctx.pages()[0] ?? (await ctx.newPage()) };
     })().catch((e) => {
       registrar(e);
@@ -137,7 +151,10 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
     try {
       return classificarResposta(status, corpo);
     } catch (e) {
-      if (e instanceof ErroAgenda && e.codigo === "SESSAO_EXPIRADA") descartar();
+      if (e instanceof ErroAgenda && e.codigo === "SESSAO_EXPIRADA") {
+        deResposta.add(e);
+        descartar();
+      }
       throw e;
     }
   }
@@ -147,14 +164,16 @@ export function abrirNavegador(pastaPerfil: string): Navegador {
       try {
         return await uma(metodo, caminho, opcoes);
       } catch (e) {
-        if (!(e instanceof ErroAgenda) || e.codigo !== "SESSAO_EXPIRADA") throw e;
-        // a captura que falhou já foi descartada em uma(); recarrega a página uma vez
+        // Só repete se o Doctoralia respondeu 401/403/3xx; falha de captura (timeout) não: repetir custaria outros 45 s.
+        if (!(e instanceof ErroAgenda) || e.codigo !== "SESSAO_EXPIRADA" || !deResposta.has(e)) throw e;
+        // a captura já foi descartada em uma(); recarrega a página uma vez
         return uma(metodo, caminho, opcoes);
       }
     },
     async fechar() {
       fechado = true;
       const c = contexto;
+      ctxAtual = null;
       contexto = null;
       cabecalhos = null;
       jaNavegou = false;

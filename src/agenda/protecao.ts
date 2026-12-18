@@ -73,6 +73,7 @@ export function comProtecao(agenda: Agenda, opcoes: OpcoesProtecao = {}): Agenda
     horariosLivres: (p) => chamar("horariosLivres", [p], TTL_CURTO_MS, () => agenda.horariosLivres(p)),
     consultas: (p) => chamar("consultas", [p], TTL_CURTO_MS, () => agenda.consultas(p)),
     buscarPaciente: (termo) => chamar("buscarPaciente", [termo], null, () => agenda.buscarPaciente(termo)),
-    estado: () => chamar("estado", [], null, () => agenda.estado()),
+    // Diagnóstico: direto, sem fila nem cache — precisa responder justamente quando o Doctoralia trava.
+    estado: () => agenda.estado(),
   };
 }

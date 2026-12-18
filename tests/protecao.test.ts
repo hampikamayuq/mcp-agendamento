@@ -101,9 +101,21 @@ test("acerto de cache não passa pela fila nem conta no espaçamento", async () 
 test("duas chamadas iguais simultâneas compartilham uma só chamada", async () => {
   const f = criarAgendaFalsa({ horarios });
   const a = comProtecao(f, relogioFalso());
-  const [x, y] = await Promise.all([a.estado(), a.estado()]);
+  const [x, y] = await Promise.all([a.buscarPaciente("t"), a.buscarPaciente("t")]);
   expect(x).toEqual(y);
-  expect(f.chamadas).toEqual(["estado"]);
+  expect(f.chamadas).toEqual(["buscarPaciente"]);
+});
+
+test("estado vai direto ao adaptador: não espera a fila do Doctoralia", async () => {
+  const f = criarAgendaFalsa({ horarios });
+  let solta!: () => void;
+  const trava = new Promise<void>((r) => (solta = r));
+  const lenta: Agenda = { ...f, listarProfissionais: async () => (await trava, []) };
+  const a = comProtecao(lenta, relogioFalso());
+  const presa = a.listarProfissionais(); // ocupa a fila
+  await expect(a.estado()).resolves.toMatchObject({ adaptador: "falso" });
+  solta();
+  await presa;
 });
 
 test("SESSAO_EXPIRADA não fica em cache e esvazia todo o cache", async () => {
