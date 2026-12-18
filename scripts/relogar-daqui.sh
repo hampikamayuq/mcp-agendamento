@@ -55,14 +55,15 @@ religar() {
 trap religar EXIT
 
 echo "2/4 Parando o serviço na VPS (pode levar até 90 segundos)…"
-ssh "$VPS" sudo systemctl stop agenda
+# Marcado ANTES do stop: se o ssh for interrompido com o systemd ainda parando, o trap religa.
 PARADO=1
+ssh "$VPS" sudo systemctl stop agenda
 
 echo "3/4 Copiando a sessão para a VPS…"
 rm -f perfil/SingletonLock perfil/SingletonSocket perfil/SingletonCookie
 tar czf - --exclude='perfil/*/Cache' --exclude='perfil/*/Code Cache' --exclude='perfil/*/GPUCache' \
   --exclude='perfil/*/Service Worker/CacheStorage' perfil \
-  | ssh "$VPS" "sudo bash -c 'cd $DESTINO && rm -rf perfil && tar xzf - && chown -R robo:robo perfil'"
+  | ssh "$VPS" "sudo bash -c 'cd $DESTINO && rm -rf perfil.novo && mkdir perfil.novo && tar xzf - -C perfil.novo --strip-components=1 && chown -R robo:robo perfil.novo && rm -rf perfil && mv perfil.novo perfil'"
 
 echo "Religando o serviço…"
 ssh "$VPS" sudo systemctl start agenda
