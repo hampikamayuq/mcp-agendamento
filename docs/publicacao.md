@@ -128,38 +128,35 @@ A VPS é compartilhada com outro sistema: deixe esses arquivos legíveis só pel
 chmod 600 /home/robo/mcp-agendamento/google-*.json
 ```
 
-## 6. Conferir a leitura de horários livres e de pacientes (antes de abrir para os agentes)
+## 6. Conferir a leitura da agenda (antes de abrir para os agentes)
 
-**Atenção:** a busca de horários livres e a busca de pacientes usam nomes de parâmetros
-que **ainda não foram confirmados** contra o Doctoralia de verdade (estão marcados como
-"PENDENTE DE SONDAGEM" em `src/agenda/sessao/parametros.ts`). Até esta conferência ser
-feita, não libere o serviço para nenhum agente.
+Como `robo`, ainda com o serviço desligado (o Chrome só abre o perfil uma vez por vez):
 
-1. **No seu computador**, onde você consegue ver a janela do Chrome, na pasta do projeto e
-   com a sessão do Doctoralia já aberta (`PASTA_PERFIL` apontando para o perfil logado):
+```bash
+cd /home/robo/mcp-agendamento
+PASTA_PERFIL=./perfil npx tsx scripts/ler-uma-vez.ts
+```
 
-   ```bash
-   node scripts/sondar-consultas.mjs
-   ```
+Conferir: aparece uma linha com contagens (`profissionais`, `servicos`, `horariosLivres7d`,
+`consultas7d`). Se ela falhar, ou se `horariosLivres7d` for `0` quando você sabe que há
+horários livres, não libere o serviço para nenhum agente.
 
-   Na janela, abra o formulário de nova consulta, escolha um profissional e um serviço e
-   digite um **nome fictício** no campo de paciente (nunca o de um paciente real: a saída
-   do script é enviada a quem for conferir). Feche a janela. O script lista os pedidos que
-   a própria tela do Doctoralia faz, com os nomes dos parâmetros.
-2. **Na VPS**, como `robo`, ainda com o serviço desligado (o Chrome só abre o perfil uma
-   vez por vez):
+Os nomes dos parâmetros que o Doctoralia espera ficam em um arquivo só,
+`src/agenda/sessao/parametros.ts`, e foram conferidos em 19/12/2026 contra o código da
+própria tela do Doctoralia e contra as respostas dele:
 
-   ```bash
-   cd /home/robo/mcp-agendamento
-   PASTA_PERFIL=./perfil npx tsx scripts/ler-uma-vez.ts
-   ```
+- **Horários livres:** `startDate` e `endDate`, com `endDate` exclusivo (o servidor manda o
+  dia seguinte ao último dia pedido). O Doctoralia não filtra por serviço: devolve a grade
+  crua da agenda. É o servidor que lê a duração do serviço e devolve só os inícios em que
+  ele cabe inteiro em horários livres seguidos.
+- **Busca de pacientes:** `filter`.
 
-   Aparece uma linha com contagens (`profissionais`, `servicos`, `horariosLivres7d`,
-   `consultas7d`). Se ela falhar, ou se `horariosLivres7d` for `0` quando você sabe que há
-   horários livres, os parâmetros estão errados.
-3. Compare a saída do item 1 com `src/agenda/sessao/parametros.ts`. **A busca de horários
-   livres e a de pacientes só estão confirmadas depois que alguém conferiu essa saída
-   contra aquele arquivo** (e ajustou o arquivo, se os nomes forem outros).
+Se um dia o Doctoralia mudar esses nomes, a leitura acima passa a falhar. Para descobrir
+os nomes novos, rode `node scripts/sondar-consultas.mjs` em um computador onde você
+consiga ver a janela do Chrome, com a sessão do Doctoralia aberta: abra o formulário de
+nova consulta, escolha um profissional e um serviço e digite um **nome fictício** no campo
+de paciente (nunca o de um paciente real: a saída do script é enviada a quem for conferir).
+O script lista os pedidos que a tela faz, com os nomes dos parâmetros.
 
 ## 7. Instalar e iniciar o serviço
 
@@ -178,7 +175,7 @@ Conferir: o `curl` responde `{"ok":true}`. Se não responder, veja o que houve c
 
 ## 8. Configurar o endereço público (HTTPS)
 
-**Se a VPS ainda não tem proxy** (nem Caddy nem nginx), use o Caddy:
+**Se a VPS ainda não tem proxy** (nem Caddy, nem nginx, nem Traefik), use o Caddy:
 
 ```bash
 sudo apt-get install -y caddy
@@ -215,7 +212,57 @@ sudo certbot --nginx -d agenda.dermatocopacabana.com.br
 
 (O `certbot` coloca o HTTPS. Se ele não estiver instalado: `sudo apt-get install -y certbot python3-certbot-nginx`.)
 
-Use o que já existe na VPS; não rode os dois proxies ao mesmo tempo.
+**Se a VPS já usa Traefik em um contêiner Docker**, não instale Caddy nem nginx. O
+Traefik está dentro de um contêiner e não alcança `127.0.0.1` da VPS, então o servidor
+precisa escutar também no gateway da rede do Traefik.
+
+1. Descubra a rede, o gateway e o nome do `certresolver` (troque `traefik` pelo nome do
+   contêiner, se for outro):
+
+   ```bash
+   docker inspect traefik --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} gateway={{$v.Gateway}} {{end}}'
+   docker inspect traefik --format '{{json .Args}}' | tr ',' '\n' | grep -E "certificatesresolvers|providers|entrypoints"
+   ```
+
+   Nos exemplos abaixo: rede `n8n-proxy`, gateway `172.19.0.1`, certresolver `le`,
+   entrada `websecure`. Troque pelos seus.
+2. No `.env` do servidor, preencha `ESCUTA_EXTRA=172.19.0.1` e reinicie:
+   `sudo systemctl restart agenda`.
+3. Se o firewall da VPS (UFW) estiver ativo, libere só essa porta, só para a rede do Traefik:
+
+   ```bash
+   sudo ufw allow from 172.19.0.0/16 to 172.19.0.1 port 8787 proto tcp
+   ```
+4. Crie a rota em um projeto separado, sem mexer no arquivo do Traefik nem nas outras
+   rotas. O contêiner abaixo só carrega os rótulos; o tráfego vai direto para o servidor.
+   Salve como `/root/agenda-traefik/docker-compose.yml`:
+
+   ```yaml
+   services:
+     agenda-rota:
+       image: traefik/whoami:latest
+       container_name: agenda-rota
+       restart: unless-stopped
+       networks:
+         - proxy
+       labels:
+         - "traefik.enable=true"
+         - "traefik.docker.network=n8n-proxy"
+         - "traefik.http.routers.agenda-mcp.rule=Host(`agenda.dermatocopacabana.com.br`)"
+         - "traefik.http.routers.agenda-mcp.entrypoints=websecure"
+         - "traefik.http.routers.agenda-mcp.tls.certresolver=le"
+         - "traefik.http.routers.agenda-mcp.service=agenda-mcp"
+         - "traefik.http.services.agenda-mcp.loadbalancer.server.url=http://172.19.0.1:8787"
+   networks:
+     proxy:
+       external: true
+       name: n8n-proxy
+   ```
+
+   Depois: `sudo docker compose -f /root/agenda-traefik/docker-compose.yml up -d`. O
+   Traefik busca o certificado HTTPS sozinho em alguns segundos.
+
+Use o que já existe na VPS; não rode dois proxies ao mesmo tempo.
 
 Conferir, **no seu computador**: abra no navegador
 `https://agenda.dermatocopacabana.com.br/saude`. Deve aparecer `{"ok":true}` e o cadeado
