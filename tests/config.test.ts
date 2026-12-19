@@ -69,3 +69,18 @@ test("espelho: chaves de CORES_JSON são normalizadas para minúsculas", () => {
   const c = carregarConfig({ URL_PUBLICA: "https://a.b", GOOGLE_CALENDAR_ID: "cal", CORES_JSON: '{"Silva":"2","GÁLVEZ":"10"}' });
   expect(c.espelho?.cores).toEqual({ silva: "2", gálvez: "10" });
 });
+
+test("ESCUTA_EXTRA: ausente é null; IPv4 de rede privada é aceito", () => {
+  const base = { URL_PUBLICA: "https://a.b" };
+  expect(carregarConfig(base).escutaExtra).toBeNull();
+  expect(carregarConfig({ ...base, ESCUTA_EXTRA: "172.18.0.1" }).escutaExtra).toBe("172.18.0.1");
+  expect(carregarConfig({ ...base, ESCUTA_EXTRA: " 10.0.0.1 " }).escutaExtra).toBe("10.0.0.1");
+  expect(carregarConfig({ ...base, ESCUTA_EXTRA: "192.168.1.5" }).escutaExtra).toBe("192.168.1.5");
+});
+
+test("ESCUTA_EXTRA recusa endereço público, todas as interfaces e texto estranho", () => {
+  const base = { URL_PUBLICA: "https://a.b" };
+  for (const v of ["0.0.0.0", "72.1.2.3", "172.32.0.1", "::", "localhost", "172.18.0.256"]) {
+    expect(() => carregarConfig({ ...base, ESCUTA_EXTRA: v })).toThrow(/ESCUTA_EXTRA/);
+  }
+});

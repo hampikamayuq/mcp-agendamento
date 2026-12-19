@@ -1,5 +1,6 @@
 export interface Config {
   porta: number; // PORTA, padrão 8787
+  escutaExtra: string | null; // ESCUTA_EXTRA: IPv4 de rede privada onde também escutar (ex. o gateway da rede Docker do proxy); padrão só 127.0.0.1
   urlPublica: URL; // URL_PUBLICA, ex. https://agenda.dermatocopacabana.com.br
   adaptador: "sessao" | "falso"; // ADAPTADOR, padrão "sessao"
   pastaPerfil: string; // PASTA_PERFIL, padrão ./perfil
@@ -82,6 +83,23 @@ function inteiroPositivo(env: NodeJS.ProcessEnv, nome: string, padrao: number): 
   return n;
 }
 
+/** Só IPv4 de rede privada (10/8, 172.16/12, 192.168/16): nunca 0.0.0.0 nem endereço público. */
+function escutaExtra(env: NodeJS.ProcessEnv): string | null {
+  const valor = env.ESCUTA_EXTRA?.trim();
+  if (!valor) return null;
+  const partes = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(valor)?.slice(1).map(Number);
+  const privado =
+    partes !== undefined &&
+    partes.every((n) => n <= 255) &&
+    (partes[0] === 10 ||
+      (partes[0] === 172 && partes[1]! >= 16 && partes[1]! <= 31) ||
+      (partes[0] === 192 && partes[1] === 168));
+  if (!privado) {
+    throw new Error("Variável ESCUTA_EXTRA deve ser um IPv4 de rede privada (10.x, 172.16–31.x ou 192.168.x).");
+  }
+  return valor;
+}
+
 function grupo(env: NodeJS.ProcessEnv, nomes: string[]): Record<string, string> | null {
   const presentes = nomes.filter((n) => env[n]?.trim());
   if (presentes.length === 0) return null;
@@ -135,6 +153,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv): Config {
 
   return {
     porta: inteiroPositivo(env, "PORTA", 8787),
+    escutaExtra: escutaExtra(env),
     urlPublica,
     adaptador,
     pastaPerfil: env.PASTA_PERFIL?.trim() || "./perfil",
