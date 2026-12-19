@@ -316,6 +316,34 @@ tudo 0 porque o robô antigo já copiou). Outras linhas possíveis:
 Se a primeira linha ainda não apareceu, espere até 15 minutos e repita o comando.
 Depois abra o Google Calendar e confira que as consultas de hoje estão lá.
 
+## Marcar, remarcar e cancelar (escrita)
+
+O servidor sobe só com leitura. Para os agentes também marcarem, remarcarem e cancelarem:
+
+1. No `.env`, coloque `ESCRITA=true`.
+2. No `credenciais.json`, dê nível `3` às credenciais que podem gravar na agenda.
+3. Reinicie: `sudo systemctl restart agenda`. No registro (`journalctl -u agenda -n 20`) deve
+   aparecer `[servidor] escrita: LIGADA`.
+
+Toda gravação é feita em duas etapas: o agente prepara (recebe um resumo e um código que vale
+5 minutos) e depois confirma com o código. Isso evita erro e duplicidade, mas **não prova que
+uma pessoa aprovou**: quem tem nível 3 grava sozinho na agenda de verdade. O paciente recebe
+os avisos do Doctoralia conforme a configuração de cada agenda.
+
+Só é possível marcar em horário que aparece como livre, então um profissional sem períodos de
+atendimento cadastrados no Doctoralia não recebe marcações por aqui. O agendamento usa o
+cadastro de um paciente que já existe ou cadastra um paciente novo com nome completo e telefone;
+o cadastro só é criado na confirmação. Mesmo nome e telefone de um cadastro existente é recusado.
+
+O paciente novo também pode levar, quando a pessoa informar: CPF **ou** passaporte, data de
+nascimento, sexo, e-mail e endereço (CEP, rua, número, bairro, cidade e estado). Tudo é opcional
+e conferido antes de gravar (dígitos do CPF, data real, CEP com 8 dígitos, sigla do estado); os
+dados aparecem no resumo para a pessoa confirmar. CPF que já tem cadastro é recusado, com o
+número do cadastro existente. O CEP não preenche o endereço sozinho. Se só o endereço falhar ao
+gravar, a consulta é marcada mesmo assim e o resumo final avisa para completar a ficha.
+
+Para desligar: `ESCRITA=false` (ou apague a linha) e reinicie.
+
 ## 11. Como voltar atrás
 
 Se algo der errado e você quiser voltar ao robô antigo:

@@ -5,8 +5,17 @@ import {
   ErroAgenda,
 } from "../tipos.js";
 import {
+  conferirCancelamento,
+  corpoCriarConsulta,
+  corpoCriarPaciente,
+  corpoEnderecoPaciente,
+  temEndereco,
   encaixarDuracao,
+  mapearAgendaCrua,
+  mapearConsultaLida,
   mapearEventos,
+  mapearIdCriado,
+  mapearPacienteUm,
   mapearHorarios,
   mapearPacientes,
   mapearProfissionais,
@@ -34,7 +43,7 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
   let ultimaLeitura: string | null = null;
 
   async function ler<T>(
-    metodo: "GET" | "POST",
+    metodo: "GET" | "POST" | "PATCH",
     caminho: string,
     mapear: (json: unknown) => T,
     opcoes?: { consulta?: Record<string, string>; corpo?: unknown },
@@ -50,7 +59,7 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
     }
   }
 
-  return {
+  const agenda: Agenda = {
     listarProfissionais: () => ler("GET", "/api/schedules/for-booking", mapearProfissionais),
 
     listarServicos: (agendaId) => ler("GET", `/api/v3/schedules/${agendaId}/services`, mapearServicos),
@@ -83,5 +92,59 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
     async estado(): Promise<EstadoAcesso> {
       return { ok, adaptador: "sessao", ultimaLeitura };
     },
+
+    // ----- escrita: pedidos conferidos em 2026-12-19 numa agenda de teste (criar, mover e cancelar) -----
+    async horarioLivre(p) {
+      const dia = p.inicio.slice(0, 10);
+      const livres = await agenda.horariosLivres({ agendaId: p.agendaId, servicoId: p.servicoId, de: dia, ate: dia });
+      return livres.some((h) => h.inicio === p.inicio);
+    },
+
+    lerConsulta: (id) => ler("GET", `/api/appointments/${id}/for-edition`, mapearConsultaLida),
+
+    lerPaciente: (id) => ler("GET", `/api/patients/${id}/for-booking`, mapearPacienteUm),
+
+    async criarPaciente(p) {
+      const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));
+      const criado = await ler("POST", "/api/patients", mapearIdCriado, { corpo: corpoCriarPaciente(crua, p) });
+      if (!temEndereco(p)) return criado;
+      // O endereço só entra pela ficha completa. Se falhar, o cadastro já existe: segue e avisa, em vez de perder a marcação.
+      try {
+        const corpo = await ler("GET", `/api/patients/${criado.id}`, (j) => corpoEnderecoPaciente(j, p));
+        await ler("PATCH", `/api/patients/${criado.id}`, () => undefined, { corpo });
+        return criado;
+      } catch {
+        return { ...criado, enderecoPendente: true };
+      }
+    },
+
+    async criarConsulta(p) {
+      const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));
+      if (crua.somenteLeitura) throw new ErroAgenda("SEM_PERMISSAO", "Esta agenda é somente leitura no Doctoralia.");
+      const corpo = await ler("GET", `/api/v3/schedules/${p.agendaId}/services`, (j) => corpoCriarConsulta(j, crua, p));
+      return ler("POST", "/api/v3/appointments", mapearIdCriado, { corpo });
+    },
+
+    async moverConsulta(p) {
+      const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));
+      await ler("PATCH", `/api/v1/appointments/${p.id}/move`, () => undefined, {
+        corpo: {},
+        consulta: {
+          scheduleId: String(p.agendaId),
+          startDateTime: p.inicio,
+          notifyPatient: String(crua.avisarPaciente),
+          sendAdvanceAppointment: "false",
+        },
+      });
+    },
+
+    async cancelarConsulta(p) {
+      // reason 0: a tela oferece quatro motivos; 0 foi o aceito no teste (suposto "não especificar").
+      await ler("PATCH", `/api/appointments/${p.id}/cancel`, conferirCancelamento, {
+        corpo: { comments: "", reason: 0, sendAdvanceAppointment: false },
+        consulta: { notifyPatient: "true" },
+      });
+    },
   };
+  return agenda;
 }

@@ -15,6 +15,7 @@ import type { Agenda } from "./agenda/tipos.js";
 import { criarAuditoria, type Auditoria } from "./auditoria.js";
 import { comAviso, criarAvisador } from "./avisos.js";
 import { carregarConfig, type Config } from "./config.js";
+import { configurarEscrita } from "./escrita.js";
 import { agendarEspelho } from "./espelho/agendar.js";
 import { criarClienteGoogle, espelhar } from "./espelho/google.js";
 import { criarVerificador, lerCredenciais, type Identidade, type Verificador } from "./permissoes.js";
@@ -162,6 +163,11 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
     agenda = comAviso(comProtecao(criarAgendaSessao(navegador)), avisador);
   }
 
+  let espelho: { parar(): Promise<void>; rodarAgora(): void } | null = null;
+  // Depois de gravar, o espelho do Google roda de novo em 5 s (tempo de o Doctoralia assentar a mudança).
+  configurarEscrita({ ligada: config.escrita, aoGravar: () => void setTimeout(() => espelho?.rodarAgora(), 5000).unref() });
+  console.log(`[servidor] escrita: ${config.escrita ? "LIGADA (marcar, remarcar e cancelar para nível 3)" : "desligada"}`);
+
   const app = criarApp(config, agenda, { auditoria });
   const servidores: Server[] = [];
   for (const endereco of enderecosEscuta(config)) {
@@ -180,7 +186,6 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
     .then(() => console.log("aquecimento: ok"))
     .catch((e: unknown) => console.log(`aquecimento: falhou ${codigoOuNome(e)}`));
 
-  let espelho: { parar(): Promise<void> } | null = null;
   if (config.espelho && cliente) {
     const cfg = config.espelho;
     espelho = agendarEspelho(async () => {

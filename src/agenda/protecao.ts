@@ -67,6 +67,24 @@ export function comProtecao(agenda: Agenda, opcoes: OpcoesProtecao = {}): Agenda
     return p;
   }
 
+  /** Gravação: na fila, nunca em cache; ao terminar (com ou sem erro), as leituras guardadas deixam de valer. */
+  function gravar<T>(fn: () => Promise<T>): Promise<T> {
+    const invalidar = () => {
+      geracao++;
+      cache.clear();
+    };
+    return enfileirar(fn).then(
+      (v) => {
+        invalidar();
+        return v;
+      },
+      (e: unknown) => {
+        invalidar();
+        throw e;
+      },
+    );
+  }
+
   return {
     listarProfissionais: () => chamar("listarProfissionais", [], TTL_LONGO_MS, () => agenda.listarProfissionais()),
     listarServicos: (agendaId) => chamar("listarServicos", [agendaId], TTL_LONGO_MS, () => agenda.listarServicos(agendaId)),
@@ -75,5 +93,14 @@ export function comProtecao(agenda: Agenda, opcoes: OpcoesProtecao = {}): Agenda
     buscarPaciente: (termo) => chamar("buscarPaciente", [termo], null, () => agenda.buscarPaciente(termo)),
     // Diagnóstico: direto, sem fila nem cache — precisa responder justamente quando o Doctoralia trava.
     estado: () => agenda.estado(),
+
+    // Conferências da escrita: sempre lidas na hora (sem cache), mas na fila.
+    horarioLivre: (p) => enfileirar(() => agenda.horarioLivre(p)),
+    lerConsulta: (id) => enfileirar(() => agenda.lerConsulta(id)),
+    lerPaciente: (id) => enfileirar(() => agenda.lerPaciente(id)),
+    criarPaciente: (p) => gravar(() => agenda.criarPaciente(p)),
+    criarConsulta: (p) => gravar(() => agenda.criarConsulta(p)),
+    moverConsulta: (p) => gravar(() => agenda.moverConsulta(p)),
+    cancelarConsulta: (p) => gravar(() => agenda.cancelarConsulta(p)),
   };
 }

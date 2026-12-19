@@ -26,14 +26,14 @@ export function criarFabricaMcp(dep: DependenciasMcp): (identidade: Identidade) 
         {
           description: op.descricao,
           inputSchema: op.entrada,
-          annotations: { readOnlyHint: true },
+          annotations: { readOnlyHint: !op.escrita },
         },
         async (args: unknown) => {
           const inicio = Date.now();
           const agendaId = agendaIdDe(args);
           let resultado: "ok" | CodigoErro = "ok";
           try {
-            const r = await executarOperacao(op.nome, identidade.nivel, args, dep.agenda);
+            const r = await executarOperacao(op.nome, identidade.nivel, args, dep.agenda, new Date(), identidade.id);
             return {
               content: [{ type: "text" as const, text: JSON.stringify(r) }],
               structuredContent: r as Record<string, unknown>,

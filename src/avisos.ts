@@ -86,5 +86,12 @@ export function comAviso(agenda: Agenda, avisador: Avisador): Agenda {
     buscarPaciente: (termo) => observar(() => agenda.buscarPaciente(termo)),
     // estado() não é sucesso nem falha: não mexe na contagem das 6 horas.
     estado: () => agenda.estado(),
+    horarioLivre: (p) => observar(() => agenda.horarioLivre(p)),
+    lerConsulta: (id) => observar(() => agenda.lerConsulta(id)),
+    lerPaciente: (id) => observar(() => agenda.lerPaciente(id)),
+    criarPaciente: (p) => observar(() => agenda.criarPaciente(p)),
+    criarConsulta: (p) => observar(() => agenda.criarConsulta(p)),
+    moverConsulta: (p) => observar(() => agenda.moverConsulta(p)),
+    cancelarConsulta: (p) => observar(() => agenda.cancelarConsulta(p)),
   };
 }

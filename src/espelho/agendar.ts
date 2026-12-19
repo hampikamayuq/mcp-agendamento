@@ -19,7 +19,7 @@ export function agendarEspelho(
   executar: () => Promise<unknown>,
   intervaloMs: number,
   temporizador: Temporizador = temporizadorPadrao,
-): { parar(): Promise<void> } {
+): { parar(): Promise<void>; rodarAgora(): void } {
   let rodando = false;
   let atual: Promise<void> = Promise.resolve();
   let parado = false;
@@ -42,6 +42,10 @@ export function agendarEspelho(
   void rodada();
   const id = temporizador.definir(() => void rodada(), intervaloMs);
   return {
+    /** Rodada extra (ex.: logo depois de uma escrita). Se já há uma em andamento, é pulada. */
+    rodarAgora() {
+      void rodada();
+    },
     /** Resolve quando a rodada em andamento (se houver) termina; espera no máximo 60 s. */
     async parar() {
       parado = true;

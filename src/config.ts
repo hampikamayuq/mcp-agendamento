@@ -3,6 +3,7 @@ export interface Config {
   escutaExtra: string | null; // ESCUTA_EXTRA: IPv4 de rede privada onde também escutar (ex. o gateway da rede Docker do proxy); padrão só 127.0.0.1
   urlPublica: URL; // URL_PUBLICA, ex. https://agenda.dermatocopacabana.com.br
   adaptador: "sessao" | "falso"; // ADAPTADOR, padrão "sessao"
+  escrita: boolean; // ESCRITA: "true" liga marcar/remarcar/cancelar (nível 3); padrão desligada
   pastaPerfil: string; // PASTA_PERFIL, padrão ./perfil
   arquivoCredenciais: string; // ARQUIVO_CREDENCIAIS, padrão ./credenciais.json
   arquivoAuditoria: string; // ARQUIVO_AUDITORIA, padrão ./auditoria.jsonl
@@ -118,6 +119,11 @@ export function carregarConfig(env: NodeJS.ProcessEnv): Config {
     throw new Error('Variável ADAPTADOR deve ser "sessao" ou "falso".');
   }
 
+  const escrita = env.ESCRITA?.trim();
+  if (escrita && escrita !== "true" && escrita !== "false") {
+    throw new Error('Variável ESCRITA deve ser "true" ou "false".');
+  }
+
   const g = grupo(env, ["OAUTH_EMISSOR", "OAUTH_AUDIENCIA"]);
   const exigir = env.OAUTH_EXIGIR_EMAIL_VERIFICADO?.trim();
   if (exigir && exigir !== "true" && exigir !== "false") {
@@ -156,6 +162,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv): Config {
     escutaExtra: escutaExtra(env),
     urlPublica,
     adaptador,
+    escrita: escrita === "true",
     pastaPerfil: env.PASTA_PERFIL?.trim() || "./perfil",
     arquivoCredenciais: env.ARQUIVO_CREDENCIAIS?.trim() || "./credenciais.json",
     arquivoAuditoria: env.ARQUIVO_AUDITORIA?.trim() || "./auditoria.jsonl",
