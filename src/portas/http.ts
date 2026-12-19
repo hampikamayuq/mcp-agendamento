@@ -111,7 +111,7 @@ export function criarRotasHttp(dep: DependenciasHttp): express.Router {
     const agendaId = agendaIdDe(req.body);
     let resultado: "ok" | CodigoErro = "ok";
     try {
-      const dados = await executarOperacao(nome, identidade.nivel, req.body, dep.agenda);
+      const dados = await executarOperacao(nome, identidade.nivel, req.body, dep.agenda, new Date(), identidade.id);
       res.json({ ok: true, dados });
     } catch (e) {
       if (e instanceof ErroAgenda) {

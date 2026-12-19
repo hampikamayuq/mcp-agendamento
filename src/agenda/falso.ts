@@ -3,6 +3,7 @@ import {
   type Agenda,
   type Bloqueio,
   type Consulta,
+  type ConsultaLida,
   type HorarioLivre,
   type Paciente,
   type Profissional,
@@ -40,6 +41,8 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     ...dados,
   };
   const chamadas: string[] = [];
+  const gravadas = new Map<number, ConsultaLida>();
+  let proximoId = 9000;
   let erro: ErroAgenda | null = null;
 
   function entrar(metodo: string): void {
@@ -89,6 +92,69 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     async estado() {
       entrar("estado");
       return { ok: true, adaptador: "falso", ultimaLeitura: null };
+    },
+    async horarioLivre({ agendaId, inicio }) {
+      entrar("horarioLivre");
+      return d.horarios.some((h) => h.agendaId === agendaId && h.inicio === inicio);
+    },
+    async lerConsulta(id) {
+      entrar("lerConsulta");
+      const g = gravadas.get(id);
+      if (g) return { ...g };
+      const c = d.consultas.find((x) => x.id === id);
+      if (!c) throw new ErroAgenda("NAO_ENCONTRADO", "Consulta não encontrada.");
+      return {
+        id: c.id,
+        agendaId: c.agendaId,
+        inicio: c.inicio,
+        duracaoMin: (Date.parse(`${c.fim}Z`) - Date.parse(`${c.inicio}Z`)) / 60000,
+        pacienteId: null,
+        pacienteNome: c.paciente,
+        servicoId: null,
+        servicoNome: c.servico,
+        status: c.status,
+        cancelada: false,
+      };
+    },
+    async lerPaciente(id) {
+      entrar("lerPaciente");
+      const p = d.pacientes.find((x) => x.id === id);
+      if (!p) throw new ErroAgenda("NAO_ENCONTRADO", "Paciente não encontrado.");
+      return p;
+    },
+    async criarConsulta({ agendaId, servicoId, pacienteId, inicio }) {
+      entrar("criarConsulta");
+      const servico = (d.servicos[agendaId] ?? []).find((s) => s.id === servicoId);
+      const paciente = d.pacientes.find((x) => x.id === pacienteId);
+      const id = proximoId++;
+      gravadas.set(id, {
+        id,
+        agendaId,
+        inicio,
+        duracaoMin: servico?.duracaoMin ?? 30,
+        pacienteId,
+        pacienteNome: paciente?.nome ?? "",
+        servicoId,
+        servicoNome: servico?.nome ?? null,
+        status: 0,
+        cancelada: false,
+      });
+      d.horarios = d.horarios.filter((h) => !(h.agendaId === agendaId && h.inicio === inicio));
+      return { id };
+    },
+    async moverConsulta({ id, inicio }) {
+      entrar("moverConsulta");
+      const g = gravadas.get(id);
+      if (!g) throw new ErroAgenda("NAO_ENCONTRADO", "Consulta não encontrada.");
+      d.horarios = d.horarios.filter((h) => !(h.agendaId === g.agendaId && h.inicio === inicio));
+      g.inicio = inicio;
+    },
+    async cancelarConsulta({ id }) {
+      entrar("cancelarConsulta");
+      const g = gravadas.get(id);
+      if (!g) throw new ErroAgenda("NAO_ENCONTRADO", "Consulta não encontrada.");
+      g.status = 1;
+      g.cancelada = true;
     },
   };
 }

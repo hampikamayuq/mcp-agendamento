@@ -3,13 +3,14 @@ import {
   ErroAgenda,
   type Bloqueio,
   type Consulta,
+  type ConsultaLida,
   type HorarioLivre,
   type Paciente,
   type Profissional,
   type Servico,
 } from "../tipos.js";
 
-type NomePedido = "agendas" | "servicos" | "horarios" | "eventos" | "pacientes";
+type NomePedido = "agendas" | "servicos" | "horarios" | "eventos" | "pacientes" | "consulta" | "paciente" | "gravacao";
 
 function validar<T extends z.ZodType>(esquema: T, json: unknown, pedido: NomePedido): z.infer<T> {
   const r = esquema.safeParse(json);
@@ -234,4 +235,149 @@ export function mapearPacientes(json: unknown): Paciente[] {
     nome: `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim(),
     telefone: p.phone ? p.phone : null,
   }));
+}
+
+// ---------- escrita ----------
+/** Status do Doctoralia que significam cancelada: pela clínica (1), pelo paciente (2), por falha técnica (7). */
+const STATUS_CANCELADA = new Set([1, 2, 7]);
+const HORA_LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+
+const esquemaConsultaLida = z.object({
+  id: z.number(),
+  startDateTime: z.string().regex(HORA_LOCAL),
+  status: z.number(),
+  schedule: z.object({ id: z.number() }),
+  patient: z.object({ id: z.number(), firstName: texto, lastName: texto }).nullish(),
+  services: z.array(z.object({ id: z.number(), name: texto, duration: z.number() })),
+});
+
+/** GET /api/appointments/{id}/for-edition */
+export function mapearConsultaLida(json: unknown): ConsultaLida {
+  const c = validar(esquemaConsultaLida, json, "consulta");
+  const s = c.services[0];
+  return {
+    id: c.id,
+    agendaId: c.schedule.id,
+    inicio: c.startDateTime,
+    duracaoMin: c.services.reduce((t, x) => t + x.duration, 0),
+    pacienteId: c.patient?.id ?? null,
+    pacienteNome: `${c.patient?.firstName ?? ""} ${c.patient?.lastName ?? ""}`.trim(),
+    servicoId: s?.id ?? null,
+    servicoNome: s?.name ?? null,
+    status: c.status,
+    cancelada: STATUS_CANCELADA.has(c.status),
+  };
+}
+
+const esquemaPacienteUm = z.object({ id: z.number(), firstName: texto, lastName: texto, phone: texto });
+
+/** GET /api/patients/{id}/for-booking */
+export function mapearPacienteUm(json: unknown): Paciente {
+  const p = validar(esquemaPacienteUm, json, "paciente");
+  return { id: p.id, nome: `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim(), telefone: p.phone ? p.phone : null };
+}
+
+const sim = z.boolean().nullish();
+const esquemaAgendaCrua = z.array(
+  z.looseObject({
+    id: z.number(),
+    readOnly: sim,
+    notifyPatients: sim,
+    notifyPatientsAdminBookings: sim,
+    notifyPatientsReview: sim,
+    suggestNextBookingOnline: sim,
+  }),
+);
+const esquemaServicoCru = z.array(z.looseObject({ id: z.number(), name: z.string(), duration: z.number() }));
+
+export interface AgendaCrua {
+  id: number;
+  somenteLeitura: boolean;
+  avisarPaciente: boolean;
+  avisarMarcacao: boolean;
+  avisarAvaliacao: boolean;
+  sugerirProxima: boolean;
+}
+
+export function mapearAgendaCrua(json: unknown, agendaId: number): AgendaCrua {
+  const a = validar(esquemaAgendaCrua, json, "agendas").find((x) => x.id === agendaId);
+  if (!a) throw new ErroAgenda("NAO_ENCONTRADO", "Profissional (agenda_id) não encontrado.");
+  return {
+    id: a.id,
+    somenteLeitura: a.readOnly === true,
+    avisarPaciente: a.notifyPatients === true,
+    avisarMarcacao: a.notifyPatientsAdminBookings === true,
+    avisarAvaliacao: a.notifyPatientsReview === true,
+    sugerirProxima: a.suggestNextBookingOnline === true,
+  };
+}
+
+/**
+ * Corpo de POST /api/v3/appointments, como a tela do Doctoralia monta (conferido em 2026-12-19 numa agenda de teste).
+ * Os avisos ao paciente seguem a configuração da agenda. Sempre particular, sem sala, sem recorrência.
+ */
+export function corpoCriarConsulta(
+  servicosCrus: unknown,
+  agenda: AgendaCrua,
+  p: { servicoId: number; pacienteId: number; inicio: string },
+): unknown {
+  const sv = validar(esquemaServicoCru, servicosCrus, "servicos").find((s) => s.id === p.servicoId) as
+    | Record<string, unknown>
+    | undefined;
+  if (!sv) throw new ErroAgenda("NAO_ENCONTRADO", "Serviço não encontrado para este profissional.");
+  const ou = (v: unknown, padrao: unknown) => (v === undefined ? padrao : v);
+  return {
+    comments: "",
+    patientId: p.pacienteId,
+    scheduleId: agenda.id,
+    services: [
+      {
+        duration: sv.duration,
+        id: sv.id,
+        price: ou(sv.price, null),
+        hasVoucher: false,
+        name: sv.name,
+        isDefault: ou(sv.isDefault, false),
+        isFeatured: ou(sv.isFeatured, false),
+        insuranceId: ou(sv.insuranceId, null),
+        insuranceName: ou(sv.insuranceName, null),
+        selfPayer: ou(sv.selfPayer, null),
+        priceFrom: ou(sv.priceFrom, false),
+        globalId: ou(sv.globalId, null),
+      },
+    ],
+    startDateTime: p.inicio,
+    roomId: null,
+    notifications: {
+      notifyAdminBooking: agenda.avisarMarcacao,
+      notifyPatient: agenda.avisarPaciente,
+      notifyPatientReview: agenda.avisarAvaliacao,
+      notifyAdvanceAppointment: false,
+      notifyCheckIn: false,
+      suggestNextBookingOnline: agenda.sugerirProxima,
+      onlinePaymentType: null,
+    },
+    communicationChannelId: null,
+    paymentMethodId: null,
+    noShowProtection: false,
+    voucherId: null,
+    voucherTypeId: null,
+    recurrentSettings: null,
+    waitingList: { enabled: false, settings: null },
+    insuranceId: null,
+    insuranceCardNumber: "",
+    insurancePlanId: null,
+  };
+}
+
+/** Resposta de POST /api/v3/appointments: o id da consulta, como número. */
+export function mapearIdCriado(json: unknown): { id: number } {
+  const id = validar(z.number().int().positive(), json, "gravacao");
+  return { id };
+}
+
+/** Resposta de PATCH .../cancel: { succeed: true }. */
+export function conferirCancelamento(json: unknown): void {
+  const r = validar(z.looseObject({ succeed: z.boolean() }), json, "gravacao");
+  if (!r.succeed) throw new ErroAgenda("DOCTORALIA_FORA", "o Doctoralia recusou o cancelamento");
 }

@@ -1,5 +1,13 @@
 import * as z from "zod/v4";
 import { ErroAgenda, type Agenda } from "./agenda/tipos.js";
+import {
+  confirmarOperacao,
+  escritaLigada,
+  prepararAgendamento,
+  prepararCancelamento,
+  prepararRemarcacao,
+  semRecemMarcados,
+} from "./escrita.js";
 
 export type Nivel = 1 | 2 | 3;
 
@@ -8,7 +16,10 @@ export interface Operacao<E = unknown> {
   nivel: Nivel;
   descricao: string;
   entrada: z.ZodType<E>;
-  executar(agenda: Agenda, entrada: E, agora: Date): Promise<unknown>;
+  /** true: altera a agenda. Só existe com ESCRITA=true no servidor. */
+  escrita?: boolean;
+  /** `quem`: id da credencial que chamou (o código de confirmação fica preso a ela). */
+  executar(agenda: Agenda, entrada: E, agora: Date, quem: string): Promise<unknown>;
 }
 
 const MS_DIA = 24 * 60 * 60 * 1000;
@@ -113,6 +124,8 @@ function validarPeriodo(nome: string, entrada: { de: string; ate: string }, agor
 }
 
 const vazio = z.object({});
+const idDe = (campo: string) => z.number({ error: `O campo '${campo}' deve ser um número.` }).int().positive();
+const textoDe = (campo: string) => z.string({ error: `O campo '${campo}' deve ser um texto.` }).trim().min(1, `O campo '${campo}' é obrigatório.`);
 
 export const OPERACOES: readonly Operacao[] = [
   {
@@ -141,15 +154,14 @@ export const OPERACOES: readonly Operacao[] = [
     descricao:
       "Busca os horários livres de um profissional para um serviço, entre duas datas inclusivas no formato AAAA-MM-DD. O período máximo é de 14 dias por chamada e não pode começar no passado.",
     entrada: formaHorarios,
-    async executar(agenda, e: EntradaHorarios) {
-      return {
-        horarios: await agenda.horariosLivres({
-          agendaId: e.agenda_id,
-          servicoId: e.servico_id,
-          de: e.de,
-          ate: e.ate,
-        }),
-      };
+    async executar(agenda, e: EntradaHorarios, agora) {
+      const horarios = await agenda.horariosLivres({
+        agendaId: e.agenda_id,
+        servicoId: e.servico_id,
+        de: e.de,
+        ate: e.ate,
+      });
+      return { horarios: semRecemMarcados(horarios, agora) };
     },
   } satisfies Operacao<EntradaHorarios>,
   {
@@ -189,10 +201,60 @@ export const OPERACOES: readonly Operacao[] = [
       return { pacientes: await agenda.buscarPaciente(e.termo) };
     },
   } satisfies Operacao<{ termo: string }>,
+  {
+    nome: "preparar_agendamento",
+    nivel: 3,
+    escrita: true,
+    descricao:
+      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. O paciente_id vem de buscar_paciente. O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
+    entrada: z.object({
+      agenda_id: agendaId,
+      servico_id: idDe("servico_id"),
+      paciente_id: idDe("paciente_id"),
+      inicio: textoDe("inicio"),
+    }),
+    async executar(agenda, e, agora, quem) {
+      return prepararAgendamento(agenda, { agendaId: e.agenda_id, servicoId: e.servico_id, pacienteId: e.paciente_id, inicio: e.inicio }, quem, agora);
+    },
+  } satisfies Operacao<{ agenda_id: number; servico_id: number; paciente_id: number; inicio: string }>,
+  {
+    nome: "preparar_remarcacao",
+    nivel: 3,
+    escrita: true,
+    descricao:
+      "Primeira etapa para remarcar uma consulta para outro horário do mesmo profissional: confere a consulta e se o novo horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. O consulta_id vem de listar_consultas; 'novo_inicio' no formato AAAA-MM-DDTHH:MM. Depois chame confirmar_operacao.",
+    entrada: z.object({ consulta_id: idDe("consulta_id"), novo_inicio: textoDe("novo_inicio") }),
+    async executar(agenda, e, agora, quem) {
+      return prepararRemarcacao(agenda, { consultaId: e.consulta_id, inicio: e.novo_inicio }, quem, agora);
+    },
+  } satisfies Operacao<{ consulta_id: number; novo_inicio: string }>,
+  {
+    nome: "preparar_cancelamento",
+    nivel: 3,
+    escrita: true,
+    descricao:
+      "Primeira etapa para cancelar uma consulta: confere a consulta, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. O consulta_id vem de listar_consultas. Depois chame confirmar_operacao.",
+    entrada: z.object({ consulta_id: idDe("consulta_id") }),
+    async executar(agenda, e, agora, quem) {
+      return prepararCancelamento(agenda, { consultaId: e.consulta_id }, quem, agora);
+    },
+  } satisfies Operacao<{ consulta_id: number }>,
+  {
+    nome: "confirmar_operacao",
+    nivel: 3,
+    escrita: true,
+    descricao:
+      "Segunda etapa: executa a operação preparada (marcar, remarcar ou cancelar) com o código recebido. Confere o horário de novo, grava no Doctoralia e lê a consulta de volta antes de responder. O mesmo código usado duas vezes devolve o mesmo resultado, sem duplicar. Se falhar, o código deixa de valer: confira a agenda com listar_consultas antes de preparar outra vez.",
+    entrada: z.object({ codigo: textoDe("codigo") }),
+    async executar(agenda, e, agora, quem) {
+      return confirmarOperacao(agenda, e.codigo, quem, agora);
+    },
+  } satisfies Operacao<{ codigo: string }>,
 ];
 
+/** Com a escrita desligada, as operações de escrita não existem para ninguém. */
 export function operacoesPara(nivel: Nivel): Operacao[] {
-  return OPERACOES.filter((o) => o.nivel <= nivel);
+  return OPERACOES.filter((o) => o.nivel <= nivel && (!o.escrita || escritaLigada()));
 }
 
 export async function executarOperacao(
@@ -201,8 +263,9 @@ export async function executarOperacao(
   entradaCrua: unknown,
   agenda: Agenda,
   agora: Date = new Date(),
+  quem = "",
 ): Promise<unknown> {
-  const op = OPERACOES.find((o) => o.nome === nome);
+  const op = OPERACOES.find((o) => o.nome === nome && (!o.escrita || escritaLigada()));
   if (!op) throw new ErroAgenda("NAO_ENCONTRADO", `Operação '${nome}' não existe.`);
   if (op.nivel > nivel) {
     throw new ErroAgenda("SEM_PERMISSAO", `A operação '${nome}' exige permissão de nível ${op.nivel}.`);
@@ -210,5 +273,5 @@ export async function executarOperacao(
   const r = op.entrada.safeParse(entradaCrua ?? {});
   if (!r.success) throw new ErroAgenda("ENTRADA_INVALIDA", mensagemDe(r.error));
   if (regrasPeriodo[nome]) validarPeriodo(nome, r.data as { de: string; ate: string }, agora);
-  return op.executar(agenda, r.data, agora);
+  return op.executar(agenda, r.data, agora, quem);
 }

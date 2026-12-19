@@ -5,7 +5,7 @@ import { ErroAgenda } from "../tipos.js";
 
 export interface Navegador {
   pedir(
-    metodo: "GET" | "POST",
+    metodo: "GET" | "POST" | "PATCH",
     caminho: string,
     opcoes?: { consulta?: Record<string, string>; corpo?: unknown },
   ): Promise<unknown>; // JSON já lido
@@ -114,7 +114,7 @@ export function abrirNavegador(pastaPerfil: string, lancar: Lancar = (p, o) => c
   }
 
   async function uma(
-    metodo: "GET" | "POST",
+    metodo: "GET" | "POST" | "PATCH",
     caminho: string,
     opcoes?: { consulta?: Record<string, string>; corpo?: unknown },
   ): Promise<unknown> {

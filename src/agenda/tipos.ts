@@ -70,6 +70,20 @@ export interface Paciente {
   telefone: string | null;
 }
 
+/** Uma consulta lida pelo id, para conferir antes e depois de gravar. */
+export interface ConsultaLida {
+  id: number;
+  agendaId: number;
+  inicio: string;
+  duracaoMin: number;
+  pacienteId: number | null;
+  pacienteNome: string;
+  servicoId: number | null;
+  servicoNome: string | null;
+  status: number;
+  cancelada: boolean;
+}
+
 export interface EstadoAcesso {
   ok: boolean;
   adaptador: string;
@@ -89,4 +103,13 @@ export interface Agenda {
   }>;
   buscarPaciente(termo: string): Promise<Paciente[]>;
   estado(): Promise<EstadoAcesso>;
+
+  // ----- escrita (usada só por src/escrita.ts, em duas etapas) -----
+  /** O serviço cabe inteiro, livre, começando exatamente em `inicio` (AAAA-MM-DDTHH:MM:SS)? Sempre lido na hora. */
+  horarioLivre(p: { agendaId: number; servicoId: number; inicio: string }): Promise<boolean>;
+  lerConsulta(id: number): Promise<ConsultaLida>;
+  lerPaciente(id: number): Promise<Paciente>;
+  criarConsulta(p: { agendaId: number; servicoId: number; pacienteId: number; inicio: string }): Promise<{ id: number }>;
+  moverConsulta(p: { id: number; agendaId: number; inicio: string }): Promise<void>;
+  cancelarConsulta(p: { id: number }): Promise<void>;
 }
