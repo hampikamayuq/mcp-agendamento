@@ -109,6 +109,8 @@ export interface Agenda {
   horarioLivre(p: { agendaId: number; servicoId: number; inicio: string }): Promise<boolean>;
   lerConsulta(id: number): Promise<ConsultaLida>;
   lerPaciente(id: number): Promise<Paciente>;
+  /** Cadastra um paciente novo na unidade da agenda. `telefone` já formatado, ex.: (21) 99999-0000. */
+  criarPaciente(p: { agendaId: number; nome: string; sobrenome: string; telefone: string }): Promise<{ id: number }>;
   criarConsulta(p: { agendaId: number; servicoId: number; pacienteId: number; inicio: string }): Promise<{ id: number }>;
   moverConsulta(p: { id: number; agendaId: number; inicio: string }): Promise<void>;
   cancelarConsulta(p: { id: number }): Promise<void>;

@@ -7,6 +7,7 @@ import {
 import {
   conferirCancelamento,
   corpoCriarConsulta,
+  corpoCriarPaciente,
   encaixarDuracao,
   mapearAgendaCrua,
   mapearConsultaLida,
@@ -100,6 +101,11 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
     lerConsulta: (id) => ler("GET", `/api/appointments/${id}/for-edition`, mapearConsultaLida),
 
     lerPaciente: (id) => ler("GET", `/api/patients/${id}/for-booking`, mapearPacienteUm),
+
+    async criarPaciente(p) {
+      const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));
+      return ler("POST", "/api/patients", mapearIdCriado, { corpo: corpoCriarPaciente(crua, p) });
+    },
 
     async criarConsulta(p) {
       const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));

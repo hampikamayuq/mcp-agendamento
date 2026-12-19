@@ -13,14 +13,22 @@ const MEMORIA_RESULTADO_MS = 60 * 60_000;
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sem 0/O e 1/I
 
 type Pendente =
-  | { tipo: "agendamento"; agendaId: number; servicoId: number; pacienteId: number; inicio: string; duracaoMin: number }
+  | { tipo: "agendamento"; agendaId: number; servicoId: number; paciente: number | PacienteNovo; inicio: string; duracaoMin: number }
   | { tipo: "remarcacao"; consultaId: number; agendaId: number; servicoId: number; inicio: string; duracaoMin: number }
   | { tipo: "cancelamento"; consultaId: number };
+
+interface PacienteNovo {
+  nome: string;
+  sobrenome: string;
+  telefone: string;
+}
 
 export interface ResultadoEscrita {
   operacao: Pendente["tipo"];
   consulta_id: number;
   inicio: string | null;
+  /** Presente quando a confirmação cadastrou um paciente novo. */
+  paciente_id_novo?: number;
   resumo: string;
 }
 
@@ -145,28 +153,69 @@ function quando(inicio: string): string {
   return `${dia} às ${inicio.slice(11, 16)}`;
 }
 
+const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+const soDigitos = (s: string) => s.replace(/\D/g, "");
+
+/** Nome completo (nome e sobrenome) e telefone brasileiro com DDD → como o Doctoralia guarda. */
+export function normalizarPacienteNovo(e: { nome: string; telefone: string }): PacienteNovo {
+  const partes = e.nome.replace(/\s+/g, " ").trim().split(" ");
+  if (partes.length < 2 || partes.some((x) => x.length < 2 && partes.length === 2)) {
+    throw new ErroAgenda("ENTRADA_INVALIDA", "Para cadastrar um paciente novo, informe nome e sobrenome.");
+  }
+  let d = soDigitos(e.telefone);
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) {
+    throw new ErroAgenda("ENTRADA_INVALIDA", "O telefone do paciente novo deve ter DDD e número (10 ou 11 dígitos).");
+  }
+  const ddd = d.slice(0, 2);
+  const numero = d.slice(2);
+  const telefone = `(${ddd}) ${numero.slice(0, numero.length - 4)}-${numero.slice(-4)}`;
+  return { nome: partes[0]!, sobrenome: partes.slice(1).join(" "), telefone };
+}
+
 const OCUPADO = "Este horário não está mais livre. Busque os horários livres de novo e prepare outra vez.";
 
 export async function prepararAgendamento(
   agenda: Agenda,
-  e: { agendaId: number; servicoId: number; pacienteId: number; inicio: string },
+  e: { agendaId: number; servicoId: number; pacienteId?: number; pacienteNovo?: { nome: string; telefone: string }; inicio: string },
   quem: string,
   agora: Date,
 ): Promise<Preparado> {
+  if ((e.pacienteId === undefined) === (e.pacienteNovo === undefined)) {
+    throw new ErroAgenda("ENTRADA_INVALIDA", "Informe 'paciente_id' (paciente já cadastrado) ou 'paciente_novo' (nome e telefone), um dos dois.");
+  }
   const inicio = normalizarInicio(e.inicio, agora);
   const profissional = (await agenda.listarProfissionais()).find((p) => p.agendaId === e.agendaId);
   if (!profissional) throw new ErroAgenda("NAO_ENCONTRADO", "Profissional (agenda_id) não encontrado.");
   const servico = (await agenda.listarServicos(e.agendaId)).find((s) => s.id === e.servicoId);
   if (!servico) throw new ErroAgenda("NAO_ENCONTRADO", "Serviço não encontrado para este profissional.");
-  const paciente = await agenda.lerPaciente(e.pacienteId);
+  let paciente: number | PacienteNovo;
+  let paraQuem: string;
+  if (e.pacienteId !== undefined) {
+    paciente = e.pacienteId;
+    paraQuem = (await agenda.lerPaciente(e.pacienteId)).nome;
+  } else {
+    const novo = normalizarPacienteNovo(e.pacienteNovo!);
+    // Telefone repetido é comum (família). Só barra quando o nome também é o mesmo: aí é cadastro duplicado.
+    const mesmoTelefone = (await agenda.buscarPaciente(soDigitos(novo.telefone))).filter(
+      (p) => soDigitos(p.telefone ?? "").endsWith(soDigitos(novo.telefone)),
+    );
+    const igual = mesmoTelefone.find((p) => semAcento(p.nome) === semAcento(`${novo.nome} ${novo.sobrenome}`));
+    if (igual) {
+      throw new ErroAgenda("ENTRADA_INVALIDA", `Já existe um paciente com este nome e telefone (paciente_id ${igual.id}). Use 'paciente_id' em vez de cadastrar de novo.`);
+    }
+    paciente = novo;
+    paraQuem = `${novo.nome} ${novo.sobrenome}, PACIENTE NOVO que será cadastrado com o telefone ${novo.telefone}` +
+      (mesmoTelefone.length ? ` (já há ${mesmoTelefone.length} cadastro(s) de outro nome com este telefone)` : "");
+  }
   if (
     reservado(e.agendaId, inicio, somar(inicio, servico.duracaoMin), agora.getTime()) ||
     !(await agenda.horarioLivre({ agendaId: e.agendaId, servicoId: e.servicoId, inicio }))
   ) {
     throw new ErroAgenda("HORARIO_OCUPADO", OCUPADO);
   }
-  const resumo = `Marcar ${servico.nome} (${servico.duracaoMin} min) com ${profissional.nome}, ${profissional.unidade}, ${quando(inicio)}, para ${paciente.nome}.`;
-  return guardar(quem, { tipo: "agendamento", agendaId: e.agendaId, servicoId: e.servicoId, pacienteId: e.pacienteId, inicio, duracaoMin: servico.duracaoMin }, resumo, agora);
+  const resumo = `Marcar ${servico.nome} (${servico.duracaoMin} min) com ${profissional.nome}, ${profissional.unidade}, ${quando(inicio)}, para ${paraQuem}.`;
+  return guardar(quem, { tipo: "agendamento", agendaId: e.agendaId, servicoId: e.servicoId, paciente, inicio, duracaoMin: servico.duracaoMin }, resumo, agora);
 }
 
 export async function prepararRemarcacao(
@@ -216,14 +265,27 @@ async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<R
     }
     // Reserva antes de gravar: outra confirmação para o mesmo horário, enquanto esta roda, já encontra ocupado.
     reservar(op.agendaId, op.inicio, op.duracaoMin, -agoraMs, agoraMs);
-    const { id } = await agenda.criarConsulta({ agendaId: op.agendaId, servicoId: op.servicoId, pacienteId: op.pacienteId, inicio: op.inicio });
+    let pacienteId: number;
+    let cadastrado: number | undefined;
+    if (typeof op.paciente === "number") pacienteId = op.paciente;
+    else {
+      cadastrado = (await agenda.criarPaciente({ agendaId: op.agendaId, ...op.paciente })).id;
+      pacienteId = cadastrado;
+    }
+    const { id } = await agenda.criarConsulta({ agendaId: op.agendaId, servicoId: op.servicoId, pacienteId, inicio: op.inicio });
     const lida = await agenda.lerConsulta(id);
-    if (lida.cancelada || lida.inicio !== op.inicio || lida.agendaId !== op.agendaId || lida.pacienteId !== op.pacienteId) {
+    if (lida.cancelada || lida.inicio !== op.inicio || lida.agendaId !== op.agendaId || lida.pacienteId !== pacienteId) {
       throw new ErroAgenda("DOCTORALIA_FORA", NAO_CONFERIU(id));
     }
     reservar(op.agendaId, op.inicio, lida.duracaoMin, id, agoraMs);
     reservas = reservas.filter((x) => x.consultaId !== -agoraMs);
-    return { operacao: op.tipo, consulta_id: id, inicio: lida.inicio, resumo: `Feito. ${r.resumo}` };
+    return {
+      operacao: op.tipo,
+      consulta_id: id,
+      inicio: lida.inicio,
+      ...(cadastrado !== undefined ? { paciente_id_novo: cadastrado } : {}),
+      resumo: `Feito. ${r.resumo}`,
+    };
   }
   if (op.tipo === "remarcacao") {
     const antes = await agenda.lerConsulta(op.consultaId);

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { criarAgendaFalsa, type AgendaFalsa } from "../src/agenda/falso.js";
 import { criarAgendaSessao } from "../src/agenda/sessao/adaptador.js";
-import { corpoCriarConsulta, mapearConsultaLida } from "../src/agenda/sessao/mapear.js";
+import { corpoCriarConsulta, corpoCriarPaciente, mapearConsultaLida } from "../src/agenda/sessao/mapear.js";
 import type { Navegador } from "../src/agenda/sessao/navegador.js";
-import { configurarEscrita, normalizarInicio } from "../src/escrita.js";
+import { configurarEscrita, normalizarInicio, normalizarPacienteNovo } from "../src/escrita.js";
 import { executarOperacao, operacoesPara } from "../src/operacoes.js";
 
 const agora = new Date("2026-12-18T10:00:00-03:00");
@@ -141,6 +141,39 @@ describe("escrita ligada", () => {
     await expect(pedir(a, "preparar_agendamento", { ...marcar, agenda_id: 99 })).rejects.toMatchObject({ codigo: "NAO_ENCONTRADO" });
   });
 
+  it("paciente novo: nada é cadastrado ao preparar; ao confirmar, cadastra e marca para ele", async () => {
+    const a = nova();
+    const { paciente_id: _, ...semId } = marcar;
+    const p = await pedir(a, "preparar_agendamento", { ...semId, paciente_novo: { nome: "  Maria   da Silva ", telefone: "+55 21 98888-7777" } });
+    expect(p.resumo).toContain("Maria da Silva, PACIENTE NOVO que será cadastrado com o telefone (21) 98888-7777");
+    expect(a.chamadas).not.toContain("criarPaciente");
+    const r = await pedir(a, "confirmar_operacao", { codigo: p.codigo });
+    expect(await a.lerPaciente(r.paciente_id_novo)).toEqual({ id: r.paciente_id_novo, nome: "Maria da Silva", telefone: "(21) 98888-7777" });
+    expect((await a.lerConsulta(r.consulta_id)).pacienteId).toBe(r.paciente_id_novo);
+    expect(a.chamadas.filter((c) => c === "criarPaciente")).toHaveLength(1);
+  });
+
+  it("paciente novo: mesmo nome e telefone de um cadastro → recusa e aponta o paciente_id; só o telefone igual → avisa no resumo", async () => {
+    const a = nova();
+    const { paciente_id: _, ...semId } = marcar;
+    await expect(
+      pedir(a, "preparar_agendamento", { ...semId, paciente_novo: { nome: "PACIENTE teste um", telefone: "(21) 99999-0000" } }),
+    ).rejects.toMatchObject({ codigo: "ENTRADA_INVALIDA", message: expect.stringContaining("paciente_id 7") });
+    const p = await pedir(a, "preparar_agendamento", { ...semId, paciente_novo: { nome: "Filho Teste", telefone: "21999990000" } });
+    expect(p.resumo).toContain("já há 1 cadastro(s) de outro nome com este telefone");
+  });
+
+  it("paciente: exige paciente_id ou paciente_novo, nunca os dois nem nenhum; valida nome e telefone", async () => {
+    const a = nova();
+    const { paciente_id: _, ...semId } = marcar;
+    const novo = { nome: "Maria da Silva", telefone: "21988887777" };
+    await expect(pedir(a, "preparar_agendamento", semId)).rejects.toMatchObject({ codigo: "ENTRADA_INVALIDA" });
+    await expect(pedir(a, "preparar_agendamento", { ...marcar, paciente_novo: novo })).rejects.toMatchObject({ codigo: "ENTRADA_INVALIDA" });
+    await expect(pedir(a, "preparar_agendamento", { ...semId, paciente_novo: { ...novo, nome: "Maria" } })).rejects.toMatchObject({ codigo: "ENTRADA_INVALIDA" });
+    await expect(pedir(a, "preparar_agendamento", { ...semId, paciente_novo: { ...novo, telefone: "98888-7777" } })).rejects.toMatchObject({ codigo: "ENTRADA_INVALIDA" });
+    expect(a.chamadas).not.toContain("criarPaciente");
+  });
+
   it("remarcar: confere o novo horário, move e lê de volta", async () => {
     const a = nova();
     const m = await pedir(a, "confirmar_operacao", { codigo: (await pedir(a, "preparar_agendamento", marcar)).codigo });
@@ -180,6 +213,15 @@ describe("escrita ligada", () => {
     a.criarConsulta = original;
     await expect(pedir(a, "confirmar_operacao", { codigo: p.codigo })).rejects.toMatchObject({ codigo: "CODIGO_EXPIRADO" });
     expect(gravou).toBe(0);
+  });
+});
+
+describe("normalizarPacienteNovo", () => {
+  it("separa nome e sobrenome e formata o telefone como o Doctoralia guarda", () => {
+    expect(normalizarPacienteNovo({ nome: "Ana Maria Souza", telefone: "21 98888 7777" })).toEqual({ nome: "Ana", sobrenome: "Maria Souza", telefone: "(21) 98888-7777" });
+    expect(normalizarPacienteNovo({ nome: "Ana Souza", telefone: "5521988887777" }).telefone).toBe("(21) 98888-7777");
+    expect(normalizarPacienteNovo({ nome: "Ana Souza", telefone: "(21) 2555-1234" }).telefone).toBe("(21) 2555-1234");
+    expect(() => normalizarPacienteNovo({ nome: "Ana Souza", telefone: "123" })).toThrow(/DDD/);
   });
 });
 
@@ -292,8 +334,22 @@ describe("adaptador de sessão: pedidos de escrita", () => {
     expect(await ag.horarioLivre({ agendaId: 1001, servicoId: 501, inicio: "2026-12-21T09:10:00" })).toBe(false);
   });
 
+  it("criarPaciente: POST /api/patients na unidade da agenda, com o dono dos pacientes dela", async () => {
+    const comDono = [{ ...agendas[0], patientOwnerId: 286762 }];
+    const { nav, chamadas } = falso((c) => (c.caminho === "/api/schedules/for-booking" ? comDono : c.metodo === "POST" ? 142328714 : undefined));
+    const r = await criarAgendaSessao(nav, relogio).criarPaciente({ agendaId: 1001, nome: "Maria", sobrenome: "da Silva", telefone: "(21) 98888-7777" });
+    expect(r).toEqual({ id: 142328714 });
+    const post = chamadas.find((c) => c.metodo === "POST")!;
+    expect(post.caminho).toBe("/api/patients");
+    expect(post.opcoes!.corpo).toMatchObject({ firstName: "Maria", lastName: "da Silva", phone: "(21) 98888-7777", email: "", facilityId: 10, scheduleId: 1001, ownerId: 286762, userId: 286762, sendSms: true, isPublic: false, createdFrom: null });
+  });
+
+  it("corpoCriarPaciente: agenda sem dono de pacientes → DOCTORALIA_FORA, em vez de mandar um cadastro torto", () => {
+    expect(() => corpoCriarPaciente({ id: 1001, unidadeId: 10, donoDosPacientesId: null, somenteLeitura: false, avisarPaciente: false, avisarMarcacao: false, avisarAvaliacao: false, sugerirProxima: false }, { nome: "A", sobrenome: "B", telefone: "(21) 98888-7777" })).toThrow();
+  });
+
   it("corpoCriarConsulta não inventa campos de convênio nem de sala", () => {
-    const corpo = corpoCriarConsulta(servicos, { id: 1001, somenteLeitura: false, avisarPaciente: false, avisarMarcacao: false, avisarAvaliacao: false, sugerirProxima: false }, { servicoId: 501, pacienteId: 7, inicio: "2026-12-21T09:00:00" }) as any;
+    const corpo = corpoCriarConsulta(servicos, { id: 1001, unidadeId: 10, donoDosPacientesId: 1, somenteLeitura: false, avisarPaciente: false, avisarMarcacao: false, avisarAvaliacao: false, sugerirProxima: false }, { servicoId: 501, pacienteId: 7, inicio: "2026-12-21T09:00:00" }) as any;
     expect(corpo.notifications.notifyPatient).toBe(false);
     expect(corpo).toMatchObject({ voucherId: null, voucherTypeId: null, insurancePlanId: null, insuranceCardNumber: "", paymentMethodId: null, communicationChannelId: null });
   });

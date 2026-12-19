@@ -332,7 +332,8 @@ os avisos do Doctoralia conforme a configuração de cada agenda.
 
 Só é possível marcar em horário que aparece como livre, então um profissional sem períodos de
 atendimento cadastrados no Doctoralia não recebe marcações por aqui. O agendamento usa o
-cadastro de um paciente que já existe; cadastrar paciente novo ainda não é feito pelo servidor.
+cadastro de um paciente que já existe ou cadastra um paciente novo com nome completo e telefone;
+o cadastro só é criado na confirmação. Mesmo nome e telefone de um cadastro existente é recusado.
 
 Para desligar: `ESCRITA=false` (ou apague a linha) e reinicie.
 

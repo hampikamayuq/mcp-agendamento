@@ -98,6 +98,7 @@ export function comProtecao(agenda: Agenda, opcoes: OpcoesProtecao = {}): Agenda
     horarioLivre: (p) => enfileirar(() => agenda.horarioLivre(p)),
     lerConsulta: (id) => enfileirar(() => agenda.lerConsulta(id)),
     lerPaciente: (id) => enfileirar(() => agenda.lerPaciente(id)),
+    criarPaciente: (p) => gravar(() => agenda.criarPaciente(p)),
     criarConsulta: (p) => gravar(() => agenda.criarConsulta(p)),
     moverConsulta: (p) => gravar(() => agenda.moverConsulta(p)),
     cancelarConsulta: (p) => gravar(() => agenda.cancelarConsulta(p)),

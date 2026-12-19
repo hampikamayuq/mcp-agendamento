@@ -206,17 +206,29 @@ export const OPERACOES: readonly Operacao[] = [
     nivel: 3,
     escrita: true,
     descricao:
-      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. O paciente_id vem de buscar_paciente. O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
+      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. Informe 'paciente_id' (de buscar_paciente) OU 'paciente_novo' com nome completo e telefone com DDD, nunca os dois; busque antes com buscar_paciente e só use 'paciente_novo' se a pessoa não tiver cadastro (ele é criado na confirmação). O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
     entrada: z.object({
       agenda_id: agendaId,
       servico_id: idDe("servico_id"),
-      paciente_id: idDe("paciente_id"),
+      paciente_id: idDe("paciente_id").optional(),
+      paciente_novo: z.object({ nome: textoDe("paciente_novo.nome"), telefone: textoDe("paciente_novo.telefone") }).optional(),
       inicio: textoDe("inicio"),
     }),
     async executar(agenda, e, agora, quem) {
-      return prepararAgendamento(agenda, { agendaId: e.agenda_id, servicoId: e.servico_id, pacienteId: e.paciente_id, inicio: e.inicio }, quem, agora);
+      return prepararAgendamento(
+        agenda,
+        {
+          agendaId: e.agenda_id,
+          servicoId: e.servico_id,
+          inicio: e.inicio,
+          ...(e.paciente_id !== undefined ? { pacienteId: e.paciente_id } : {}),
+          ...(e.paciente_novo !== undefined ? { pacienteNovo: e.paciente_novo } : {}),
+        },
+        quem,
+        agora,
+      );
     },
-  } satisfies Operacao<{ agenda_id: number; servico_id: number; paciente_id: number; inicio: string }>,
+  } satisfies Operacao<{ agenda_id: number; servico_id: number; paciente_id?: number | undefined; paciente_novo?: { nome: string; telefone: string } | undefined; inicio: string }>,
   {
     nome: "preparar_remarcacao",
     nivel: 3,

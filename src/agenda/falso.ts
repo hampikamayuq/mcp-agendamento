@@ -122,6 +122,12 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
       if (!p) throw new ErroAgenda("NAO_ENCONTRADO", "Paciente não encontrado.");
       return p;
     },
+    async criarPaciente({ nome, sobrenome, telefone }) {
+      entrar("criarPaciente");
+      const id = proximoId++;
+      d.pacientes = [...d.pacientes, { id, nome: `${nome} ${sobrenome}`, telefone }];
+      return { id };
+    },
     async criarConsulta({ agendaId, servicoId, pacienteId, inicio }) {
       entrar("criarConsulta");
       const servico = (d.servicos[agendaId] ?? []).find((s) => s.id === servicoId);

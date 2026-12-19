@@ -281,6 +281,8 @@ const sim = z.boolean().nullish();
 const esquemaAgendaCrua = z.array(
   z.looseObject({
     id: z.number(),
+    facilityId: z.number(),
+    patientOwnerId: z.number().nullish(),
     readOnly: sim,
     notifyPatients: sim,
     notifyPatientsAdminBookings: sim,
@@ -292,6 +294,8 @@ const esquemaServicoCru = z.array(z.looseObject({ id: z.number(), name: z.string
 
 export interface AgendaCrua {
   id: number;
+  unidadeId: number;
+  donoDosPacientesId: number | null;
   somenteLeitura: boolean;
   avisarPaciente: boolean;
   avisarMarcacao: boolean;
@@ -304,6 +308,8 @@ export function mapearAgendaCrua(json: unknown, agendaId: number): AgendaCrua {
   if (!a) throw new ErroAgenda("NAO_ENCONTRADO", "Profissional (agenda_id) não encontrado.");
   return {
     id: a.id,
+    unidadeId: a.facilityId,
+    donoDosPacientesId: a.patientOwnerId ?? null,
     somenteLeitura: a.readOnly === true,
     avisarPaciente: a.notifyPatients === true,
     avisarMarcacao: a.notifyPatientsAdminBookings === true,
@@ -380,4 +386,42 @@ export function mapearIdCriado(json: unknown): { id: number } {
 export function conferirCancelamento(json: unknown): void {
   const r = validar(z.looseObject({ succeed: z.boolean() }), json, "gravacao");
   if (!r.succeed) throw new ErroAgenda("DOCTORALIA_FORA", "o Doctoralia recusou o cancelamento");
+}
+
+/**
+ * Corpo de POST /api/patients, como a tela do Doctoralia monta para um cadastro só com nome e telefone
+ * (conferido em 2026-12-19 com um paciente de teste). O paciente fica com SMS e e-mail ligados, como na tela.
+ */
+export function corpoCriarPaciente(agenda: AgendaCrua, p: { nome: string; sobrenome: string; telefone: string }): unknown {
+  if (agenda.donoDosPacientesId === null) {
+    throw new ErroAgenda("DOCTORALIA_FORA", "o Doctoralia respondeu num formato inesperado (agendas)");
+  }
+  return {
+    firstName: p.nome,
+    lastName: p.sobrenome,
+    phone: p.telefone,
+    email: "",
+    gender: null,
+    dateOfBirth: null,
+    documentType: null,
+    document: null,
+    fiscalData: { fiscalCode: "", vatNumber: "" },
+    insurance: null,
+    insuranceId: null,
+    insurancePlan: null,
+    insurancePlanId: null,
+    insuranceCardNumber: "",
+    referenceId: null,
+    isPublic: false,
+    facilityId: agenda.unidadeId,
+    scheduleId: agenda.id,
+    createdFrom: null,
+    subscribedCampaigns: false,
+    numberOfNoShows: 0,
+    sendEmail: true,
+    sendSms: true,
+    ownerId: agenda.donoDosPacientesId,
+    ownerName: "",
+    userId: agenda.donoDosPacientesId,
+  };
 }
