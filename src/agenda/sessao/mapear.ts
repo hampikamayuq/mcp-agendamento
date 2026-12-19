@@ -118,6 +118,33 @@ export function mapearHorarios(json: unknown, agora: Date): HorarioLivre[] {
   return saida;
 }
 
+/**
+ * O Doctoralia devolve a grade crua da agenda (um horário por intervalo da grade), sem olhar a duração do
+ * serviço. Aqui fica só o início em que o serviço cabe INTEIRO em horários livres seguidos, e o fim passa a
+ * ser início + duração. Entrada e saída em hora local AAAA-MM-DDTHH:MM:SS.
+ */
+export function encaixarDuracao(horarios: HorarioLivre[], duracaoMin: number): HorarioLivre[] {
+  if (!(duracaoMin > 0)) return horarios;
+  const ms = (local: string) => Date.parse(`${local}Z`);
+  const local = (t: number) => new Date(t).toISOString().slice(0, 19);
+  const porAgenda = new Map<number, HorarioLivre[]>();
+  for (const h of horarios) porAgenda.set(h.agendaId, [...(porAgenda.get(h.agendaId) ?? []), h]);
+  const saida: HorarioLivre[] = [];
+  for (const [agendaId, lista] of porAgenda) {
+    const ordenada = [...lista].sort((a, b) => a.inicio.localeCompare(b.inicio));
+    for (let i = 0; i < ordenada.length; i++) {
+      const inicio = ms(ordenada[i]!.inicio);
+      const preciso = inicio + duracaoMin * 60000;
+      let coberto = ms(ordenada[i]!.fim);
+      for (let j = i + 1; coberto < preciso && j < ordenada.length && ms(ordenada[j]!.inicio) <= coberto; j++) {
+        coberto = Math.max(coberto, ms(ordenada[j]!.fim));
+      }
+      if (coberto >= preciso) saida.push({ agendaId, inicio: ordenada[i]!.inicio, fim: local(preciso) });
+    }
+  }
+  return saida.sort((a, b) => a.inicio.localeCompare(b.inicio) || a.agendaId - b.agendaId);
+}
+
 // ---------- eventos ----------
 const esquemaConsulta = z.object({
   id: z.number(),

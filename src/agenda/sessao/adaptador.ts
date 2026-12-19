@@ -5,6 +5,7 @@ import {
   ErroAgenda,
 } from "../tipos.js";
 import {
+  encaixarDuracao,
   mapearEventos,
   mapearHorarios,
   mapearPacientes,
@@ -54,10 +55,18 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
 
     listarServicos: (agendaId) => ler("GET", `/api/v3/schedules/${agendaId}/services`, mapearServicos),
 
-    horariosLivres: (p) =>
-      ler("GET", `/api/schedules/${p.agendaId}/slots`, (j) => conferirHorarios(mapearHorarios(j, relogio()), p), {
-        consulta: parametrosHorarios(p),
-      }),
+    // O Doctoralia não filtra por serviço: busca a duração do serviço e encaixa na grade livre.
+    async horariosLivres(p) {
+      const servicos = await ler("GET", `/api/v3/schedules/${p.agendaId}/services`, mapearServicos);
+      const servico = servicos.find((s) => s.id === p.servicoId);
+      if (!servico) throw new ErroAgenda("NAO_ENCONTRADO", "Serviço não encontrado para este profissional.");
+      return ler(
+        "GET",
+        `/api/schedules/${p.agendaId}/slots`,
+        (j) => encaixarDuracao(conferirHorarios(mapearHorarios(j, relogio()), p), servico.duracaoMin),
+        { consulta: parametrosHorarios(p) },
+      );
+    },
 
     consultas: (p) =>
       ler("POST", "/api/calendarevents", mapearEventos, {

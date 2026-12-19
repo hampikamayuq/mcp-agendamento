@@ -10,7 +10,7 @@ import { criarAgendaFalsa } from "../src/agenda/falso.js";
 import { criarAuditoria } from "../src/auditoria.js";
 import { carregarConfig, type Config } from "../src/config.js";
 import { criarVerificador, gerarChave } from "../src/permissoes.js";
-import { criarApp, deveEspelhar, prepararCliente } from "../src/servidor.js";
+import { criarApp, deveEspelhar, enderecosEscuta, prepararCliente } from "../src/servidor.js";
 
 const dataEm = (dias: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.now() + dias * 86400000));
@@ -208,5 +208,13 @@ describe("servidor", () => {
       expect(criar).not.toHaveBeenCalled();
       expect(linhas).toEqual(["espelho: desligado (ADAPTADOR=falso)"]);
     });
+  });
+});
+
+describe("enderecosEscuta", () => {
+  it("escuta sempre em 127.0.0.1 e, com ESCUTA_EXTRA, também nele", () => {
+    const base = { URL_PUBLICA: "https://agenda.exemplo.com" };
+    expect(enderecosEscuta(carregarConfig(base))).toEqual(["127.0.0.1"]);
+    expect(enderecosEscuta(carregarConfig({ ...base, ESCUTA_EXTRA: "172.18.0.1" }))).toEqual(["127.0.0.1", "172.18.0.1"]);
   });
 });

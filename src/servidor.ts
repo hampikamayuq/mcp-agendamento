@@ -109,6 +109,11 @@ export function criarApp(config: Config, agenda: Agenda, deps: DependenciasApp =
 }
 
 /** O espelho apaga eventos reais do Google: nunca roda com o adaptador falso. */
+/** Sempre 127.0.0.1 (o relogin e os testes locais usam); ESCUTA_EXTRA deixa o proxy em contêiner alcançar o servidor. */
+export function enderecosEscuta(config: Config): string[] {
+  return config.escutaExtra ? ["127.0.0.1", config.escutaExtra] : ["127.0.0.1"];
+}
+
 export function deveEspelhar(config: Config): boolean {
   return config.espelho !== null && config.adaptador === "sessao";
 }
@@ -158,11 +163,16 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
   }
 
   const app = criarApp(config, agenda, { auditoria });
-  const servidor: Server = await new Promise((resolve, reject) => {
-    const s = app.listen(config.porta, "127.0.0.1", () => resolve(s));
-    s.once("error", reject);
-  });
-  console.log(`[servidor] escutando em 127.0.0.1:${config.porta}`);
+  const servidores: Server[] = [];
+  for (const endereco of enderecosEscuta(config)) {
+    servidores.push(
+      await new Promise<Server>((resolve, reject) => {
+        const s = app.listen(config.porta, endereco, () => resolve(s));
+        s.once("error", reject);
+      }),
+    );
+    console.log(`[servidor] escutando em ${endereco}:${config.porta}`);
+  }
 
   // Aquecimento: não fatal.
   void agenda
@@ -188,10 +198,15 @@ export async function iniciar(env: NodeJS.ProcessEnv = process.env): Promise<{ p
   const parar = (): Promise<void> =>
     (encerrando ??= (async () => {
       const espera = espelho?.parar();
-      await new Promise<void>((r) => {
-        servidor.close(() => r());
-        servidor.closeAllConnections();
-      });
+      await Promise.all(
+        servidores.map(
+          (servidor) =>
+            new Promise<void>((r) => {
+              servidor.close(() => r());
+              servidor.closeAllConnections();
+            }),
+        ),
+      );
       await espera;
       await auditoria.descarregar();
       await navegador?.fechar();
