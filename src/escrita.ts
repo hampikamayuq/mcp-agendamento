@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { ErroAgenda, type Agenda, type HorarioLivre } from "./agenda/tipos.js";
+import { type DadosExtrasPaciente, ErroAgenda, type Agenda, type HorarioLivre } from "./agenda/tipos.js";
 
 /**
  * Escrita em duas etapas: preparar (valida, não altera nada, devolve resumo + código) e confirmar (executa).
@@ -17,10 +17,23 @@ type Pendente =
   | { tipo: "remarcacao"; consultaId: number; agendaId: number; servicoId: number; inicio: string; duracaoMin: number }
   | { tipo: "cancelamento"; consultaId: number };
 
-interface PacienteNovo {
+type PacienteNovo = { nome: string; sobrenome: string; telefone: string } & DadosExtrasPaciente;
+
+/** Como o paciente novo chega na operação: nome e telefone obrigatórios, o resto opcional. */
+export interface EntradaPacienteNovo {
   nome: string;
-  sobrenome: string;
   telefone: string;
+  cpf?: string | undefined;
+  passaporte?: string | undefined;
+  data_nascimento?: string | undefined;
+  sexo?: string | undefined;
+  email?: string | undefined;
+  cep?: string | undefined;
+  rua?: string | undefined;
+  numero?: string | undefined;
+  bairro?: string | undefined;
+  cidade?: string | undefined;
+  estado?: string | undefined;
 }
 
 export interface ResultadoEscrita {
@@ -156,8 +169,116 @@ function quando(inicio: string): string {
 const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 const soDigitos = (s: string) => s.replace(/\D/g, "");
 
-/** Nome completo (nome e sobrenome) e telefone brasileiro com DDD → como o Doctoralia guarda. */
-export function normalizarPacienteNovo(e: { nome: string; telefone: string }): PacienteNovo {
+/** Nome completo (nome e sobrenome) e telefone brasileiro com DDD → como o Doctoralia guarda; mais os opcionais. */
+const UFS = new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
+const invalido = (msg: string) => new ErroAgenda("ENTRADA_INVALIDA", msg);
+
+/** CPF com os dois dígitos verificadores certos (e não 11 dígitos iguais). */
+export function cpfValido(d: string): boolean {
+  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
+  const digito = (n: number) => {
+    let soma = 0;
+    for (let i = 0; i < n; i++) soma += Number(d[i]) * (n + 1 - i);
+    return ((soma * 10) % 11) % 10;
+  };
+  return digito(9) === Number(d[9]) && digito(10) === Number(d[10]);
+}
+
+/** AAAA-MM-DD ou DD/MM/AAAA → AAAA-MM-DD; data real, de 1900 até hoje. */
+function normalizarNascimento(texto: string, agora: Date): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto) ?? /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+  const erro = invalido("A data de nascimento deve ser AAAA-MM-DD ou DD/MM/AAAA, uma data real e não futura.");
+  if (!m) throw erro;
+  const [a, me, di] = texto.includes("-") ? [m[1]!, m[2]!, m[3]!] : [m[3]!, m[2]!, m[1]!];
+  const iso = `${a}-${me}-${di}`;
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso) throw erro;
+  // "hoje" em Brasília (UTC-3, sem horário de verão)
+  const hoje = new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  if (iso > hoje || iso < "1900-01-01") throw erro;
+  return iso;
+}
+
+const SEXOS: Record<string, "feminino" | "masculino" | "outro"> = {
+  f: "feminino", feminino: "feminino", mulher: "feminino",
+  m: "masculino", masculino: "masculino", homem: "masculino",
+  o: "outro", outro: "outro",
+};
+
+function normalizarExtras(e: EntradaPacienteNovo, agora: Date): DadosExtrasPaciente {
+  const x: DadosExtrasPaciente = {};
+  const texto = (v: string | undefined, max: number, campo: string) => {
+    const t = v?.replace(/\s+/g, " ").trim();
+    if (!t) return undefined;
+    if (t.length > max) throw invalido(`O campo '${campo}' do paciente novo é longo demais (máximo ${max} caracteres).`);
+    return t;
+  };
+  const cpf = texto(e.cpf, 20, "cpf");
+  const passaporte = texto(e.passaporte, 20, "passaporte");
+  if (cpf && passaporte) throw invalido("Informe CPF ou passaporte do paciente novo, não os dois.");
+  if (cpf) {
+    if (!cpfValido(soDigitos(cpf))) throw invalido("O CPF do paciente novo não é válido. Confira os 11 dígitos.");
+    x.cpf = soDigitos(cpf);
+  }
+  if (passaporte) {
+    const p = passaporte.replace(/[\s.-]/g, "").toUpperCase();
+    if (!/^[A-Z0-9]{5,15}$/.test(p)) throw invalido("O passaporte do paciente novo deve ter de 5 a 15 letras e números.");
+    x.passaporte = p;
+  }
+  const nasc = texto(e.data_nascimento, 10, "data_nascimento");
+  if (nasc) x.nascimento = normalizarNascimento(nasc, agora);
+  const sexo = texto(e.sexo, 20, "sexo");
+  if (sexo) {
+    const s = SEXOS[semAcento(sexo)];
+    if (!s) throw invalido("O sexo do paciente novo deve ser 'feminino', 'masculino' ou 'outro'.");
+    x.sexo = s;
+  }
+  const email = texto(e.email, 120, "email");
+  if (email) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalido("O e-mail do paciente novo não é válido.");
+    x.email = email.toLowerCase();
+  }
+  const cep = texto(e.cep, 12, "cep");
+  if (cep) {
+    if (!/^\d{5}-?\d{3}$/.test(cep.replace(/[\s.]/g, ""))) throw invalido("O CEP do paciente novo deve ter 8 dígitos.");
+    x.cep = soDigitos(cep);
+  }
+  const rua = texto(e.rua, 120, "rua");
+  if (rua) x.rua = rua;
+  const numero = texto(e.numero, 30, "numero");
+  if (numero) x.numero = numero;
+  const bairro = texto(e.bairro, 80, "bairro");
+  if (bairro) x.bairro = bairro;
+  const cidade = texto(e.cidade, 80, "cidade");
+  if (cidade) x.cidade = cidade;
+  const estado = texto(e.estado, 2, "estado");
+  if (estado) {
+    if (!UFS.has(estado.toUpperCase())) throw invalido("O estado do paciente novo deve ser a sigla, por exemplo RJ.");
+    x.estado = estado.toUpperCase();
+  }
+  return x;
+}
+
+const brData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const brCpf = (d: string) => `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+
+/** Os dados opcionais, por extenso, para a pessoa conferir no resumo antes de confirmar. */
+function descreverExtras(x: DadosExtrasPaciente): string {
+  const partes: string[] = [];
+  if (x.cpf) partes.push(`CPF ${brCpf(x.cpf)}`);
+  if (x.passaporte) partes.push(`passaporte ${x.passaporte}`);
+  if (x.nascimento) partes.push(`nascimento ${brData(x.nascimento)}`);
+  if (x.sexo) partes.push(`sexo ${x.sexo}`);
+  if (x.email) partes.push(`e-mail ${x.email}`);
+  const rua = [x.rua, x.numero].filter(Boolean).join(", ");
+  const local = [x.cidade, x.estado].filter(Boolean).join("/");
+  const cep = x.cep ? `CEP ${x.cep.slice(0, 5)}-${x.cep.slice(5)}` : "";
+  const endereco = [rua, x.bairro, local, cep].filter(Boolean).join(" - ");
+  if (endereco) partes.push(`endereço ${endereco}`);
+  return partes.length ? `; ${partes.join("; ")}` : "";
+}
+
+export function normalizarPacienteNovo(e: EntradaPacienteNovo, agora: Date = new Date()): PacienteNovo {
   const partes = e.nome.replace(/\s+/g, " ").trim().split(" ");
   if (partes.length < 2 || partes.some((x) => x.length < 2 && partes.length === 2)) {
     throw new ErroAgenda("ENTRADA_INVALIDA", "Para cadastrar um paciente novo, informe nome e sobrenome.");
@@ -170,14 +291,14 @@ export function normalizarPacienteNovo(e: { nome: string; telefone: string }): P
   const ddd = d.slice(0, 2);
   const numero = d.slice(2);
   const telefone = `(${ddd}) ${numero.slice(0, numero.length - 4)}-${numero.slice(-4)}`;
-  return { nome: partes[0]!, sobrenome: partes.slice(1).join(" "), telefone };
+  return { nome: partes[0]!, sobrenome: partes.slice(1).join(" "), telefone, ...normalizarExtras(e, agora) };
 }
 
 const OCUPADO = "Este horário não está mais livre. Busque os horários livres de novo e prepare outra vez.";
 
 export async function prepararAgendamento(
   agenda: Agenda,
-  e: { agendaId: number; servicoId: number; pacienteId?: number; pacienteNovo?: { nome: string; telefone: string }; inicio: string },
+  e: { agendaId: number; servicoId: number; pacienteId?: number; pacienteNovo?: EntradaPacienteNovo; inicio: string },
   quem: string,
   agora: Date,
 ): Promise<Preparado> {
@@ -195,7 +316,7 @@ export async function prepararAgendamento(
     paciente = e.pacienteId;
     paraQuem = (await agenda.lerPaciente(e.pacienteId)).nome;
   } else {
-    const novo = normalizarPacienteNovo(e.pacienteNovo!);
+    const novo = normalizarPacienteNovo(e.pacienteNovo!, agora);
     // Telefone repetido é comum (família). Só barra quando o nome também é o mesmo: aí é cadastro duplicado.
     const mesmoTelefone = (await agenda.buscarPaciente(soDigitos(novo.telefone))).filter(
       (p) => soDigitos(p.telefone ?? "").endsWith(soDigitos(novo.telefone)),
@@ -204,8 +325,16 @@ export async function prepararAgendamento(
     if (igual) {
       throw new ErroAgenda("ENTRADA_INVALIDA", `Já existe um paciente com este nome e telefone (paciente_id ${igual.id}). Use 'paciente_id' em vez de cadastrar de novo.`);
     }
+    if (novo.cpf) {
+      // A busca do Doctoralia acha pelo CPF. Telefone com os mesmos 11 dígitos não conta.
+      const mesmoCpf = (await agenda.buscarPaciente(novo.cpf)).find((p) => !soDigitos(p.telefone ?? "").endsWith(novo.cpf!));
+      if (mesmoCpf) {
+        throw new ErroAgenda("ENTRADA_INVALIDA", `Já existe um paciente com este CPF: ${mesmoCpf.nome} (paciente_id ${mesmoCpf.id}). Use 'paciente_id' em vez de cadastrar de novo.`);
+      }
+    }
     paciente = novo;
     paraQuem = `${novo.nome} ${novo.sobrenome}, PACIENTE NOVO que será cadastrado com o telefone ${novo.telefone}` +
+      descreverExtras(novo) +
       (mesmoTelefone.length ? ` (já há ${mesmoTelefone.length} cadastro(s) de outro nome com este telefone)` : "");
   }
   if (
@@ -267,9 +396,12 @@ async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<R
     reservar(op.agendaId, op.inicio, op.duracaoMin, -agoraMs, agoraMs);
     let pacienteId: number;
     let cadastrado: number | undefined;
+    let enderecoPendente = false;
     if (typeof op.paciente === "number") pacienteId = op.paciente;
     else {
-      cadastrado = (await agenda.criarPaciente({ agendaId: op.agendaId, ...op.paciente })).id;
+      const novo = await agenda.criarPaciente({ agendaId: op.agendaId, ...op.paciente });
+      cadastrado = novo.id;
+      enderecoPendente = novo.enderecoPendente === true;
       pacienteId = cadastrado;
     }
     const { id } = await agenda.criarConsulta({ agendaId: op.agendaId, servicoId: op.servicoId, pacienteId, inicio: op.inicio });
@@ -284,7 +416,7 @@ async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<R
       consulta_id: id,
       inicio: lida.inicio,
       ...(cadastrado !== undefined ? { paciente_id_novo: cadastrado } : {}),
-      resumo: `Feito. ${r.resumo}`,
+      resumo: `Feito. ${r.resumo}` + (enderecoPendente ? " Atenção: o endereço do paciente não pôde ser gravado; complete na ficha dele no Doctoralia." : ""),
     };
   }
   if (op.tipo === "remarcacao") {

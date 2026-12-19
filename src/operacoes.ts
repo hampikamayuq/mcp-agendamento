@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { ErroAgenda, type Agenda } from "./agenda/tipos.js";
 import {
+  type EntradaPacienteNovo,
   confirmarOperacao,
   escritaLigada,
   prepararAgendamento,
@@ -125,6 +126,8 @@ function validarPeriodo(nome: string, entrada: { de: string; ate: string }, agor
 
 const vazio = z.object({});
 const idDe = (campo: string) => z.number({ error: `O campo '${campo}' deve ser um número.` }).int().positive();
+/** Texto opcional; vazio conta como não informado (a validação de formato fica em escrita.ts). */
+const opcionalDe = (campo: string) => z.string({ error: `O campo '${campo}' deve ser um texto.` }).optional();
 const textoDe = (campo: string) => z.string({ error: `O campo '${campo}' deve ser um texto.` }).trim().min(1, `O campo '${campo}' é obrigatório.`);
 
 export const OPERACOES: readonly Operacao[] = [
@@ -206,12 +209,28 @@ export const OPERACOES: readonly Operacao[] = [
     nivel: 3,
     escrita: true,
     descricao:
-      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. Informe 'paciente_id' (de buscar_paciente) OU 'paciente_novo' com nome completo e telefone com DDD, nunca os dois; busque antes com buscar_paciente e só use 'paciente_novo' se a pessoa não tiver cadastro (ele é criado na confirmação). O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
+      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. Informe 'paciente_id' (de buscar_paciente) OU 'paciente_novo' com nome completo e telefone com DDD, nunca os dois; busque antes com buscar_paciente e só use 'paciente_novo' se a pessoa não tiver cadastro (ele é criado na confirmação). Em 'paciente_novo' também cabem, se a pessoa informar (nunca invente nem peça além do que ela deu): 'cpf' OU 'passaporte', 'data_nascimento' (AAAA-MM-DD ou DD/MM/AAAA), 'sexo' (feminino, masculino ou outro), 'email', e o endereço em 'cep', 'rua', 'numero', 'bairro', 'cidade' e 'estado' (sigla). O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
     entrada: z.object({
       agenda_id: agendaId,
       servico_id: idDe("servico_id"),
       paciente_id: idDe("paciente_id").optional(),
-      paciente_novo: z.object({ nome: textoDe("paciente_novo.nome"), telefone: textoDe("paciente_novo.telefone") }).optional(),
+      paciente_novo: z
+        .object({
+          nome: textoDe("paciente_novo.nome"),
+          telefone: textoDe("paciente_novo.telefone"),
+          cpf: opcionalDe("paciente_novo.cpf"),
+          passaporte: opcionalDe("paciente_novo.passaporte"),
+          data_nascimento: opcionalDe("paciente_novo.data_nascimento"),
+          sexo: opcionalDe("paciente_novo.sexo"),
+          email: opcionalDe("paciente_novo.email"),
+          cep: opcionalDe("paciente_novo.cep"),
+          rua: opcionalDe("paciente_novo.rua"),
+          numero: opcionalDe("paciente_novo.numero"),
+          bairro: opcionalDe("paciente_novo.bairro"),
+          cidade: opcionalDe("paciente_novo.cidade"),
+          estado: opcionalDe("paciente_novo.estado"),
+        })
+        .optional(),
       inicio: textoDe("inicio"),
     }),
     async executar(agenda, e, agora, quem) {
@@ -228,7 +247,7 @@ export const OPERACOES: readonly Operacao[] = [
         agora,
       );
     },
-  } satisfies Operacao<{ agenda_id: number; servico_id: number; paciente_id?: number | undefined; paciente_novo?: { nome: string; telefone: string } | undefined; inicio: string }>,
+  } satisfies Operacao<{ agenda_id: number; servico_id: number; paciente_id?: number | undefined; paciente_novo?: EntradaPacienteNovo | undefined; inicio: string }>,
   {
     nome: "preparar_remarcacao",
     nivel: 3,

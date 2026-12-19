@@ -335,6 +335,13 @@ atendimento cadastrados no Doctoralia não recebe marcações por aqui. O agenda
 cadastro de um paciente que já existe ou cadastra um paciente novo com nome completo e telefone;
 o cadastro só é criado na confirmação. Mesmo nome e telefone de um cadastro existente é recusado.
 
+O paciente novo também pode levar, quando a pessoa informar: CPF **ou** passaporte, data de
+nascimento, sexo, e-mail e endereço (CEP, rua, número, bairro, cidade e estado). Tudo é opcional
+e conferido antes de gravar (dígitos do CPF, data real, CEP com 8 dígitos, sigla do estado); os
+dados aparecem no resumo para a pessoa confirmar. CPF que já tem cadastro é recusado, com o
+número do cadastro existente. O CEP não preenche o endereço sozinho. Se só o endereço falhar ao
+gravar, a consulta é marcada mesmo assim e o resumo final avisa para completar a ficha.
+
 Para desligar: `ESCRITA=false` (ou apague a linha) e reinicie.
 
 ## 11. Como voltar atrás

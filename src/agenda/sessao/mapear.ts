@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import {
+import { type DadosExtrasPaciente,
   ErroAgenda,
   type Bloqueio,
   type Consulta,
@@ -389,10 +389,18 @@ export function conferirCancelamento(json: unknown): void {
 }
 
 /**
- * Corpo de POST /api/patients, como a tela do Doctoralia monta para um cadastro só com nome e telefone
- * (conferido em 2026-12-19 com um paciente de teste). O paciente fica com SMS e e-mail ligados, como na tela.
+ * Corpo de POST /api/patients, como a tela do Doctoralia monta (conferido em 2026-12-19 com um paciente de teste).
+ * O paciente fica com SMS e e-mail ligados, como na tela. CPF vai em `document` sem tipo; passaporte, com
+ * documentType 0 (catálogo GET /api/patients/document-types). Sexo: 0 feminino, 1 masculino, 2 outro.
+ * O endereço não entra aqui: vai depois, em corpoEnderecoPaciente.
  */
-export function corpoCriarPaciente(agenda: AgendaCrua, p: { nome: string; sobrenome: string; telefone: string }): unknown {
+const SEXO = { feminino: 0, masculino: 1, outro: 2 } as const;
+const TIPO_PASSAPORTE = 0;
+
+export function corpoCriarPaciente(
+  agenda: AgendaCrua,
+  p: { nome: string; sobrenome: string; telefone: string } & DadosExtrasPaciente,
+): unknown {
   if (agenda.donoDosPacientesId === null) {
     throw new ErroAgenda("DOCTORALIA_FORA", "o Doctoralia respondeu num formato inesperado (agendas)");
   }
@@ -400,11 +408,11 @@ export function corpoCriarPaciente(agenda: AgendaCrua, p: { nome: string; sobren
     firstName: p.nome,
     lastName: p.sobrenome,
     phone: p.telefone,
-    email: "",
-    gender: null,
-    dateOfBirth: null,
-    documentType: null,
-    document: null,
+    email: p.email ?? "",
+    gender: p.sexo ? SEXO[p.sexo] : null,
+    dateOfBirth: p.nascimento ? `${p.nascimento}T00:00:00` : null,
+    documentType: p.passaporte ? TIPO_PASSAPORTE : null,
+    document: p.cpf ?? p.passaporte ?? null,
     fiscalData: { fiscalCode: "", vatNumber: "" },
     insurance: null,
     insuranceId: null,
@@ -423,5 +431,27 @@ export function corpoCriarPaciente(agenda: AgendaCrua, p: { nome: string; sobren
     ownerId: agenda.donoDosPacientesId,
     ownerName: "",
     userId: agenda.donoDosPacientesId,
+  };
+}
+
+export function temEndereco(p: DadosExtrasPaciente): boolean {
+  return [p.cep, p.rua, p.numero, p.bairro, p.cidade, p.estado].some((x) => x !== undefined);
+}
+
+/**
+ * Corpo de PATCH /api/patients/{id}: a ficha inteira, como veio de GET /api/patients/{id}, com o endereço por cima
+ * (é assim que a tela grava; conferido em 2026-12-19). Só os campos informados mudam.
+ */
+export function corpoEnderecoPaciente(ficha: unknown, p: DadosExtrasPaciente): unknown {
+  const f = validar(z.looseObject({ id: z.number() }), ficha, "paciente");
+  return {
+    ...f,
+    ...(p.rua !== undefined ? { street: p.rua } : {}),
+    ...(p.numero !== undefined ? { streetNumber: p.numero } : {}),
+    ...(p.cep !== undefined ? { postalCode: p.cep } : {}),
+    ...(p.bairro !== undefined ? { neighborhood: p.bairro } : {}),
+    ...(p.cidade !== undefined ? { city: p.cidade } : {}),
+    ...(p.estado !== undefined ? { state: p.estado } : {}),
+    country: "BR",
   };
 }

@@ -8,6 +8,8 @@ import {
   conferirCancelamento,
   corpoCriarConsulta,
   corpoCriarPaciente,
+  corpoEnderecoPaciente,
+  temEndereco,
   encaixarDuracao,
   mapearAgendaCrua,
   mapearConsultaLida,
@@ -104,7 +106,16 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
 
     async criarPaciente(p) {
       const crua = await ler("GET", "/api/schedules/for-booking", (j) => mapearAgendaCrua(j, p.agendaId));
-      return ler("POST", "/api/patients", mapearIdCriado, { corpo: corpoCriarPaciente(crua, p) });
+      const criado = await ler("POST", "/api/patients", mapearIdCriado, { corpo: corpoCriarPaciente(crua, p) });
+      if (!temEndereco(p)) return criado;
+      // O endereço só entra pela ficha completa. Se falhar, o cadastro já existe: segue e avisa, em vez de perder a marcação.
+      try {
+        const corpo = await ler("GET", `/api/patients/${criado.id}`, (j) => corpoEnderecoPaciente(j, p));
+        await ler("PATCH", `/api/patients/${criado.id}`, () => undefined, { corpo });
+        return criado;
+      } catch {
+        return { ...criado, enderecoPendente: true };
+      }
     },
 
     async criarConsulta(p) {

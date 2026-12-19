@@ -36,10 +36,11 @@ function registrar(e: unknown): void {
   console.error(`[navegador] ${mensagemSegura(e)}`);
 }
 
-/** Devolve o JSON da resposta ou lança o ErroAgenda certo. 401/403 e redirecionamento (login) = sessão caída. */
+/** Devolve o JSON da resposta (null se 2xx sem corpo) ou lança o ErroAgenda certo. 401/403 e redirecionamento (login) = sessão caída. */
 export function classificarResposta(status: number, corpo: string): unknown {
   if (status === 401 || status === 403 || (status >= 300 && status < 400)) throw new ErroAgenda("SESSAO_EXPIRADA", MSG_SESSAO);
   if (status < 200 || status >= 300) throw new ErroAgenda("DOCTORALIA_FORA", MSG_FORA);
+  if (corpo.trim() === "") return null; // algumas gravações respondem 2xx sem corpo
   try {
     return JSON.parse(corpo);
   } catch {

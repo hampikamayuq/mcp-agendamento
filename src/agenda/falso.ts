@@ -23,6 +23,8 @@ export interface DadosFalsos {
 
 export type AgendaFalsa = Agenda & {
   chamadas: string[];
+  /** O que chegou em cada criarPaciente, na ordem. */
+  cadastros: unknown[];
   falharCom(e: ErroAgenda | null): void;
 };
 
@@ -41,6 +43,8 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     ...dados,
   };
   const chamadas: string[] = [];
+  const cadastros: unknown[] = [];
+  const cpfs = new Map<number, string>();
   const gravadas = new Map<number, ConsultaLida>();
   let proximoId = 9000;
   let erro: ErroAgenda | null = null;
@@ -52,6 +56,7 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
 
   return {
     chamadas,
+    cadastros,
     falharCom(e) {
       erro = e;
     },
@@ -87,7 +92,9 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
     async buscarPaciente(termo) {
       entrar("buscarPaciente");
       const t = termo.toLowerCase();
-      return d.pacientes.filter((p) => p.nome.toLowerCase().includes(t) || (p.telefone ?? "").toLowerCase().includes(t));
+      return d.pacientes.filter(
+        (p) => p.nome.toLowerCase().includes(t) || (p.telefone ?? "").toLowerCase().includes(t) || cpfs.get(p.id) === t,
+      );
     },
     async estado() {
       entrar("estado");
@@ -122,9 +129,12 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
       if (!p) throw new ErroAgenda("NAO_ENCONTRADO", "Paciente não encontrado.");
       return p;
     },
-    async criarPaciente({ nome, sobrenome, telefone }) {
+    async criarPaciente(p) {
       entrar("criarPaciente");
+      const { nome, sobrenome, telefone } = p;
+      cadastros.push(p);
       const id = proximoId++;
+      if (p.cpf) cpfs.set(id, p.cpf);
       d.pacientes = [...d.pacientes, { id, nome: `${nome} ${sobrenome}`, telefone }];
       return { id };
     },
