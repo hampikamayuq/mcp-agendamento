@@ -25,6 +25,10 @@ function falso(resposta: (c: Chamada) => unknown | Promise<unknown>) {
 
 const agora = () => new Date("2026-12-18T10:00:00-03:00");
 
+/** Responde serviços no caminho de serviços e `horarios` no resto. */
+const comServicos = (horarios: () => unknown) => (c: Chamada) =>
+  c.caminho.endsWith("/services") ? ler("servicos") : horarios();
+
 describe("adaptador de sessão", () => {
   it("listarProfissionais: GET /api/schedules/for-booking", async () => {
     const { nav, chamadas } = falso(() => ler("agendas"));
@@ -41,13 +45,80 @@ describe("adaptador de sessão", () => {
   });
 
   it("horariosLivres: GET /api/schedules/7/slots com os parâmetros de parametros.ts", async () => {
-    const { nav, chamadas } = falso(() => ler("horarios"));
-    const p = { agendaId: 1001, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
+    const { nav, chamadas } = falso(comServicos(() => ler("horarios")));
+    const p = { agendaId: 1001, servicoId: 501, de: "2026-12-18", ate: "2026-12-20" };
     const r = await criarAgendaSessao(nav, agora).horariosLivres(p);
     expect(r).toHaveLength(2);
-    expect(chamadas[0]!.metodo).toBe("GET");
-    expect(chamadas[0]!.caminho).toBe("/api/schedules/1001/slots");
-    expect(chamadas[0]!.opcoes?.consulta).toEqual(parametrosHorarios(p));
+    expect(chamadas.map((c) => c.caminho)).toEqual(["/api/v3/schedules/1001/services", "/api/schedules/1001/slots"]);
+    expect(chamadas[1]!.metodo).toBe("GET");
+    expect(chamadas[1]!.opcoes?.consulta).toEqual(parametrosHorarios(p));
+    expect(chamadas[1]!.opcoes?.consulta).toEqual({ startDate: "2026-12-18", endDate: "2026-12-21" });
+  });
+
+  it("horariosLivres: serviço que não é do profissional → NAO_ENCONTRADO, sem pedir a grade", async () => {
+    const { nav, chamadas } = falso(comServicos(() => ler("horarios")));
+    const p = { agendaId: 1001, servicoId: 999, de: "2026-12-18", ate: "2026-12-20" };
+    await expect(criarAgendaSessao(nav, agora).horariosLivres(p)).rejects.toMatchObject({ codigo: "NAO_ENCONTRADO" });
+    expect(chamadas).toHaveLength(1);
+  });
+
+  describe("horariosLivres encaixa a duração do serviço na grade", () => {
+    const grade = (slots: [string, string, boolean?][]) => ({
+      days: [
+        {
+          date: "2026-12-18",
+          freeSlots: [
+            {
+              scheduleId: 1001,
+              slots: slots.map(([start, end, isBusy]) => ({
+                start: `2026-12-18T${start}:00`,
+                end: `2026-12-18T${end}:00`,
+                isBusy: isBusy === true,
+              })),
+            },
+          ],
+        },
+      ],
+    });
+    const pedir = (servicoId: number, slots: [string, string, boolean?][]) =>
+      criarAgendaSessao(falso(comServicos(() => grade(slots))).nav, agora).horariosLivres({
+        agendaId: 1001,
+        servicoId,
+        de: "2026-12-18",
+        ate: "2026-12-18",
+      });
+    const horas = (r: { inicio: string; fim: string }[]) => r.map((h) => `${h.inicio.slice(11, 16)}-${h.fim.slice(11, 16)}`);
+
+    it("serviço de 30 min numa grade de 15: só inícios com dois horários livres seguidos", async () => {
+      // 14:00 14:15 livres, 14:30 ocupado, 14:45 livre sozinho, 15:15 15:30 15:45 livres
+      const r = await pedir(501, [
+        ["14:00", "14:15"],
+        ["14:15", "14:30"],
+        ["14:30", "14:45", true],
+        ["14:45", "15:00"],
+        ["15:15", "15:30"],
+        ["15:30", "15:45"],
+        ["15:45", "16:00"],
+      ]);
+      expect(horas(r)).toEqual(["14:00-14:30", "15:15-15:45", "15:30-16:00"]);
+    });
+
+    it("serviço de 15 min numa grade de 30: todo horário livre serve e o fim é início + 15", async () => {
+      const r = await pedir(502, [
+        ["14:00", "14:30"],
+        ["14:30", "15:00", true],
+        ["15:00", "15:30"],
+      ]);
+      expect(horas(r)).toEqual(["14:00-14:15", "15:00-15:15"]);
+    });
+
+    it("buraco na grade (sem horário entre os dois) não conta como seguido", async () => {
+      const r = await pedir(501, [
+        ["14:00", "14:15"],
+        ["14:30", "14:45"],
+      ]);
+      expect(r).toEqual([]);
+    });
   });
 
   describe("horariosLivres confere o resultado com o pedido", () => {
@@ -62,25 +133,25 @@ describe("adaptador de sessão", () => {
         },
       ],
     });
-    const p = { agendaId: 1001, servicoId: 2, de: "2026-12-18", ate: "2026-12-20" };
+    const p = { agendaId: 1001, servicoId: 501, de: "2026-12-18", ate: "2026-12-20" };
 
     it("descarta horários fora de de..ate ou de outra agenda", async () => {
-      const { nav } = falso(() =>
+      const { nav } = falso(comServicos(() =>
         resposta([
           { scheduleId: 1001, start: "2026-12-18T15:00:00", end: "2026-12-18T15:30:00" },
           { scheduleId: 1001, start: "2026-12-21T09:00:00", end: "2026-12-21T09:30:00" },
           { scheduleId: 1001, start: "2026-12-17T23:00:00", end: "2026-12-17T23:30:00" },
           { scheduleId: 9999, start: "2026-12-19T09:00:00", end: "2026-12-19T09:30:00" },
         ]),
-      );
+      ));
       const r = await criarAgendaSessao(nav, agora).horariosLivres(p);
       expect(r).toEqual([{ agendaId: 1001, inicio: "2026-12-18T15:00:00", fim: "2026-12-18T15:30:00" }]);
     });
 
     it("formato de data inesperado vira DOCTORALIA_FORA, sem o conteúdo na mensagem", async () => {
-      const { nav } = falso(() =>
+      const { nav } = falso(comServicos(() =>
         resposta([{ scheduleId: 1001, start: "2026-12-18T15:00:00Z", end: "SEGREDO-18/12" }]),
-      );
+      ));
       const e = await criarAgendaSessao(nav, agora)
         .horariosLivres(p)
         .catch((x: unknown) => x);
@@ -92,8 +163,12 @@ describe("adaptador de sessão", () => {
 
     it("estado fica ok:false depois de um formato inesperado", async () => {
       let ruim = false;
-      const { nav } = falso(() =>
-        ruim ? resposta([{ scheduleId: 1001, start: "x", end: "y" }]) : ler("agendas"),
+      const { nav } = falso((c) =>
+        c.caminho.endsWith("/services")
+          ? ler("servicos")
+          : ruim
+            ? resposta([{ scheduleId: 1001, start: "x", end: "y" }])
+            : ler("agendas"),
       );
       const ag = criarAgendaSessao(nav, agora);
       await ag.listarProfissionais();
