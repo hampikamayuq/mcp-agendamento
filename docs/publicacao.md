@@ -361,8 +361,30 @@ No `crontab`, devolva a linha que você apagou no passo 4 (`*/15 * * * * /home/r
 ## Quando a sessão do Doctoralia cair
 
 O Doctoralia derruba a sessão do robô de vez em quando. Você recebe um e-mail
-"sessão caiu", ou o `estado_do_acesso` fica `"ok":false` por mais de 2 minutos. Para
-refazer o login, **no seu computador**, dentro da pasta do projeto (precisa de
+"sessão caiu", ou o `estado_do_acesso` fica `"ok":false` por mais de 2 minutos. Reiniciar o
+serviço não resolve: é preciso refazer o login, com uma pessoa na frente de uma tela. Há dois
+caminhos.
+
+### Na própria VPS, pela área de trabalho remota
+
+Serve quando a VPS tem área de trabalho remota (XRDP). Dá para fazer do celular, com um
+aplicativo de área de trabalho remota. Num terminal **dentro** da área de trabalho remota:
+
+```bash
+sudo /home/robo/mcp-agendamento/scripts/relogar-na-vps.sh
+```
+
+O script para o serviço e abre o Google Chrome comum no perfil do robô. Faça o login e,
+**quando a agenda aparecer, feche a janela**: o serviço volta e a primeira leitura é
+conferida. No final deve aparecer `Pronto: sessão renovada e a agenda voltou a ler o Doctoralia.`
+
+O Chrome tem de ser o comum: o Doctoralia recusa o login numa janela aberta por automação
+(conferido em 2026-12-23). Outro navegador não serve, porque o robô só lê a sessão guardada
+no perfil do Chrome dele.
+
+### No seu computador
+
+Para refazer o login **no seu computador**, dentro da pasta do projeto (precisa de
 `npm ci` feito uma vez e de um arquivo `.env` local com `DOCTORALIA_EMAIL=` o e-mail do
 robô no Doctoralia):
 
