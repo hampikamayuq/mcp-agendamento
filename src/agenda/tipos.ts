@@ -129,12 +129,14 @@ export interface Agenda {
   lerConsulta(id: number): Promise<ConsultaLida>;
   lerPaciente(id: number): Promise<Paciente>;
   /**
-   * Cadastra um paciente novo na unidade da agenda. `telefone` já formatado, ex.: (21) 99999-0000.
+   * Cadastra um paciente novo na unidade da agenda. `telefone` já formatado: (21) 99999-0000, +12025550123 ou "" (sem).
    * `enderecoPendente`: o cadastro foi criado, mas o endereço não pôde ser gravado.
    */
   criarPaciente(
     p: { agendaId: number; nome: string; sobrenome: string; telefone: string } & DadosExtrasPaciente,
   ): Promise<{ id: number; enderecoPendente?: boolean }>;
+  /** Grava só o telefone na ficha. `telefone` já formatado. */
+  trocarTelefone(p: { id: number; telefone: string }): Promise<void>;
   criarConsulta(p: { agendaId: number; servicoId: number; pacienteId: number; inicio: string }): Promise<{ id: number }>;
   moverConsulta(p: { id: number; agendaId: number; inicio: string }): Promise<void>;
   cancelarConsulta(p: { id: number }): Promise<void>;

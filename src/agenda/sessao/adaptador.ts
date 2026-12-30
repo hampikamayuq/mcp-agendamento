@@ -9,6 +9,7 @@ import {
   corpoCriarConsulta,
   corpoCriarPaciente,
   corpoEnderecoPaciente,
+  corpoTelefonePaciente,
   temEndereco,
   encaixarDuracao,
   mapearAgendaCrua,
@@ -116,6 +117,11 @@ export function criarAgendaSessao(nav: Navegador, relogio: () => Date = () => ne
       } catch {
         return { ...criado, enderecoPendente: true };
       }
+    },
+
+    async trocarTelefone(p) {
+      const corpo = await ler("GET", `/api/patients/${p.id}`, (j) => corpoTelefonePaciente(j, p.telefone));
+      await ler("PATCH", `/api/patients/${p.id}`, () => undefined, { corpo });
     },
 
     async criarConsulta(p) {

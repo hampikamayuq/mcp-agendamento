@@ -335,6 +335,11 @@ atendimento cadastrados no Doctoralia não recebe marcações por aqui. O agenda
 cadastro de um paciente que já existe ou cadastra um paciente novo com nome completo e telefone;
 o cadastro só é criado na confirmação. Mesmo nome e telefone de um cadastro existente é recusado.
 
+Telefone brasileiro vai com DDD. Estrangeiro vai com `+` e o código do país (por exemplo
+`+1 202 555 0123`) e é guardado assim. Sem número, o cadastro só segue se houver e-mail; se o
+Doctoralia não aceitar, o agente recebe o erro e prepara de novo com um telefone. Para corrigir o
+número de um cadastro que já existe há `preparar_troca_de_telefone`, também em duas etapas.
+
 O paciente novo também pode levar, quando a pessoa informar: CPF **ou** passaporte, data de
 nascimento, sexo, e-mail e endereço (CEP, rua, número, bairro, cidade e estado). Tudo é opcional
 e conferido antes de gravar (dígitos do CPF, data real, CEP com 8 dígitos, sigla do estado); os

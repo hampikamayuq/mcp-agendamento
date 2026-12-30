@@ -427,11 +427,16 @@ export function corpoCriarPaciente(
     subscribedCampaigns: false,
     numberOfNoShows: 0,
     sendEmail: true,
-    sendSms: true,
+    sendSms: p.telefone !== "",
     ownerId: agenda.donoDosPacientesId,
     ownerName: "",
     userId: agenda.donoDosPacientesId,
   };
+}
+
+/** Corpo de PATCH /api/patients/{id} para trocar o telefone: a ficha inteira, como veio, só com o número novo. */
+export function corpoTelefonePaciente(ficha: unknown, telefone: string): unknown {
+  return { ...validar(z.looseObject({ id: z.number() }), ficha, "paciente"), phone: telefone };
 }
 
 export function temEndereco(p: DadosExtrasPaciente): boolean {

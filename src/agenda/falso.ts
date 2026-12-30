@@ -138,6 +138,11 @@ export function criarAgendaFalsa(dados: Partial<DadosFalsos> = {}): AgendaFalsa 
       d.pacientes = [...d.pacientes, { id, nome: `${nome} ${sobrenome}`, telefone }];
       return { id };
     },
+    async trocarTelefone({ id, telefone }) {
+      entrar("trocarTelefone");
+      if (!d.pacientes.some((x) => x.id === id)) throw new ErroAgenda("NAO_ENCONTRADO", "Paciente não encontrado.");
+      d.pacientes = d.pacientes.map((x) => (x.id === id ? { ...x, telefone } : x));
+    },
     async criarConsulta({ agendaId, servicoId, pacienteId, inicio }) {
       entrar("criarConsulta");
       const servico = (d.servicos[agendaId] ?? []).find((s) => s.id === servicoId);

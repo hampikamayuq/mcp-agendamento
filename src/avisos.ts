@@ -90,6 +90,7 @@ export function comAviso(agenda: Agenda, avisador: Avisador): Agenda {
     lerConsulta: (id) => observar(() => agenda.lerConsulta(id)),
     lerPaciente: (id) => observar(() => agenda.lerPaciente(id)),
     criarPaciente: (p) => observar(() => agenda.criarPaciente(p)),
+    trocarTelefone: (p) => observar(() => agenda.trocarTelefone(p)),
     criarConsulta: (p) => observar(() => agenda.criarConsulta(p)),
     moverConsulta: (p) => observar(() => agenda.moverConsulta(p)),
     cancelarConsulta: (p) => observar(() => agenda.cancelarConsulta(p)),

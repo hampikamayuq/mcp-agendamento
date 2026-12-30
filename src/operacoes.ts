@@ -7,6 +7,7 @@ import {
   prepararAgendamento,
   prepararCancelamento,
   prepararRemarcacao,
+  prepararTrocaDeTelefone,
   semRecemMarcados,
 } from "./escrita.js";
 
@@ -209,7 +210,7 @@ export const OPERACOES: readonly Operacao[] = [
     nivel: 3,
     escrita: true,
     descricao:
-      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. Informe 'paciente_id' (de buscar_paciente) OU 'paciente_novo' com nome completo e telefone com DDD, nunca os dois; busque antes com buscar_paciente e só use 'paciente_novo' se a pessoa não tiver cadastro (ele é criado na confirmação). Em 'paciente_novo' também cabem, se a pessoa informar (nunca invente nem peça além do que ela deu): 'cpf' OU 'passaporte', 'data_nascimento' (AAAA-MM-DD ou DD/MM/AAAA), 'sexo' (feminino, masculino ou outro), 'email', e o endereço em 'cep', 'rua', 'numero', 'bairro', 'cidade' e 'estado' (sigla). O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
+      "Primeira etapa para marcar uma consulta: confere profissional, serviço, paciente e se o horário está livre, NÃO altera nada e devolve um resumo e um código válido por 5 minutos. Mostre o resumo à pessoa e, se ela concordar, chame confirmar_operacao com o código. O horário ('inicio') deve ser um dos devolvidos por buscar_horarios_livres, no formato AAAA-MM-DDTHH:MM. Informe 'paciente_id' (de buscar_paciente) OU 'paciente_novo' com nome completo e telefone, nunca os dois. Telefone brasileiro: com DDD. Estrangeiro: com + e o código do país (ex.: +1 202 555 0123). Sem telefone só se houver 'email'; busque antes com buscar_paciente e só use 'paciente_novo' se a pessoa não tiver cadastro (ele é criado na confirmação). Em 'paciente_novo' também cabem, se a pessoa informar (nunca invente nem peça além do que ela deu): 'cpf' OU 'passaporte', 'data_nascimento' (AAAA-MM-DD ou DD/MM/AAAA), 'sexo' (feminino, masculino ou outro), 'email', e o endereço em 'cep', 'rua', 'numero', 'bairro', 'cidade' e 'estado' (sigla). O paciente pode receber aviso do Doctoralia, conforme a configuração da agenda.",
     entrada: z.object({
       agenda_id: agendaId,
       servico_id: idDe("servico_id"),
@@ -217,7 +218,7 @@ export const OPERACOES: readonly Operacao[] = [
       paciente_novo: z
         .object({
           nome: textoDe("paciente_novo.nome"),
-          telefone: textoDe("paciente_novo.telefone"),
+          telefone: opcionalDe("paciente_novo.telefone"),
           cpf: opcionalDe("paciente_novo.cpf"),
           passaporte: opcionalDe("paciente_novo.passaporte"),
           data_nascimento: opcionalDe("paciente_novo.data_nascimento"),
@@ -271,11 +272,22 @@ export const OPERACOES: readonly Operacao[] = [
     },
   } satisfies Operacao<{ consulta_id: number }>,
   {
+    nome: "preparar_troca_de_telefone",
+    nivel: 3,
+    escrita: true,
+    descricao:
+      "Primeira etapa para trocar o telefone no cadastro de um paciente que já existe: NÃO altera nada e devolve um resumo (número atual e novo) e um código válido por 5 minutos. O paciente_id vem de buscar_paciente. Telefone brasileiro com DDD; estrangeiro com + e o código do país. Muda só o telefone. Depois chame confirmar_operacao.",
+    entrada: z.object({ paciente_id: idDe("paciente_id"), telefone: textoDe("telefone") }),
+    async executar(agenda, e, agora, quem) {
+      return prepararTrocaDeTelefone(agenda, { pacienteId: e.paciente_id, telefone: e.telefone }, quem, agora);
+    },
+  } satisfies Operacao<{ paciente_id: number; telefone: string }>,
+  {
     nome: "confirmar_operacao",
     nivel: 3,
     escrita: true,
     descricao:
-      "Segunda etapa: executa a operação preparada (marcar, remarcar ou cancelar) com o código recebido. Confere o horário de novo, grava no Doctoralia e lê a consulta de volta antes de responder. O mesmo código usado duas vezes devolve o mesmo resultado, sem duplicar. Se falhar, o código deixa de valer: confira a agenda com listar_consultas antes de preparar outra vez.",
+      "Segunda etapa: executa a operação preparada (marcar, remarcar, cancelar ou trocar telefone) com o código recebido. Grava no Doctoralia e lê de volta antes de responder (ao marcar ou remarcar, confere o horário de novo). O mesmo código usado duas vezes devolve o mesmo resultado, sem duplicar. Se falhar, o código deixa de valer: confira a agenda com listar_consultas antes de preparar outra vez.",
     entrada: z.object({ codigo: textoDe("codigo") }),
     async executar(agenda, e, agora, quem) {
       return confirmarOperacao(agenda, e.codigo, quem, agora);

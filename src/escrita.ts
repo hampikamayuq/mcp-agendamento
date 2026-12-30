@@ -15,14 +15,15 @@ const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sem 0/O e 1/I
 type Pendente =
   | { tipo: "agendamento"; agendaId: number; servicoId: number; paciente: number | PacienteNovo; inicio: string; duracaoMin: number }
   | { tipo: "remarcacao"; consultaId: number; agendaId: number; servicoId: number; inicio: string; duracaoMin: number }
-  | { tipo: "cancelamento"; consultaId: number };
+  | { tipo: "cancelamento"; consultaId: number }
+  | { tipo: "troca_de_telefone"; pacienteId: number; telefone: string };
 
 type PacienteNovo = { nome: string; sobrenome: string; telefone: string } & DadosExtrasPaciente;
 
-/** Como o paciente novo chega na operação: nome e telefone obrigatórios, o resto opcional. */
+/** Como o paciente novo chega na operação: nome obrigatório, telefone ou e-mail, o resto opcional. */
 export interface EntradaPacienteNovo {
   nome: string;
-  telefone: string;
+  telefone?: string | undefined;
   cpf?: string | undefined;
   passaporte?: string | undefined;
   data_nascimento?: string | undefined;
@@ -38,7 +39,10 @@ export interface EntradaPacienteNovo {
 
 export interface ResultadoEscrita {
   operacao: Pendente["tipo"];
-  consulta_id: number;
+  /** Ausente na troca de telefone. */
+  consulta_id?: number;
+  /** Presente na troca de telefone. */
+  paciente_id?: number;
   inicio: string | null;
   /** Presente quando a confirmação cadastrou um paciente novo. */
   paciente_id_novo?: number;
@@ -169,7 +173,6 @@ function quando(inicio: string): string {
 const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 const soDigitos = (s: string) => s.replace(/\D/g, "");
 
-/** Nome completo (nome e sobrenome) e telefone brasileiro com DDD → como o Doctoralia guarda; mais os opcionais. */
 const UFS = new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
 const invalido = (msg: string) => new ErroAgenda("ENTRADA_INVALIDA", msg);
 
@@ -278,20 +281,45 @@ function descreverExtras(x: DadosExtrasPaciente): string {
   return partes.length ? `; ${partes.join("; ")}` : "";
 }
 
+/**
+ * Telefone → como o Doctoralia guarda. Brasileiro: (21) 99999-0000. Estrangeiro: só com "+" e código do país,
+ * guardado como + e os dígitos (é o que a tela do Doctoralia grava). Sem o "+", o número é lido como brasileiro.
+ */
+export function normalizarTelefone(texto: string): string {
+  let d = soDigitos(texto);
+  const comMais = texto.trim().startsWith("+");
+  if (comMais && !d.startsWith("55")) {
+    if (d.length < 8 || d.length > 15 || d.startsWith("0")) {
+      throw invalido("Telefone estrangeiro: escreva + , o código do país e o número (de 8 a 15 dígitos).");
+    }
+    return `+${d}`;
+  }
+  if (d.startsWith("55") && (comMais || d.length === 12 || d.length === 13)) d = d.slice(2);
+  // Celular brasileiro tem 9 depois do DDD: 11 dígitos sem ele costumam ser um número estrangeiro sem o "+".
+  if ((d.length !== 10 && d.length !== 11) || (d.length === 11 && d[2] !== "9")) {
+    throw invalido("O telefone deve ter DDD e número (10 ou 11 dígitos). Se for estrangeiro, escreva com + e o código do país.");
+  }
+  const ddd = d.slice(0, 2);
+  const numero = d.slice(2);
+  return `(${ddd}) ${numero.slice(0, numero.length - 4)}-${numero.slice(-4)}`;
+}
+
+/** O que o Doctoralia guardou é o número pedido? Estrangeiro tem de voltar com o "+". */
+function mesmoNumero(gravado: string | null, pedido: string): boolean {
+  if (pedido.startsWith("+")) return (gravado ?? "").replace(/[^\d+]/g, "") === pedido;
+  return soDigitos(gravado ?? "").endsWith(soDigitos(pedido));
+}
+
+/** Nome completo (nome e sobrenome) e telefone (ou e-mail); mais os opcionais. `telefone` "" = sem número. */
 export function normalizarPacienteNovo(e: EntradaPacienteNovo, agora: Date = new Date()): PacienteNovo {
   const partes = e.nome.replace(/\s+/g, " ").trim().split(" ");
   if (partes.length < 2 || partes.some((x) => x.length < 2 && partes.length === 2)) {
     throw new ErroAgenda("ENTRADA_INVALIDA", "Para cadastrar um paciente novo, informe nome e sobrenome.");
   }
-  let d = soDigitos(e.telefone);
-  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
-  if (d.length !== 10 && d.length !== 11) {
-    throw new ErroAgenda("ENTRADA_INVALIDA", "O telefone do paciente novo deve ter DDD e número (10 ou 11 dígitos).");
-  }
-  const ddd = d.slice(0, 2);
-  const numero = d.slice(2);
-  const telefone = `(${ddd}) ${numero.slice(0, numero.length - 4)}-${numero.slice(-4)}`;
-  return { nome: partes[0]!, sobrenome: partes.slice(1).join(" "), telefone, ...normalizarExtras(e, agora) };
+  const telefone = e.telefone?.trim() ? normalizarTelefone(e.telefone) : "";
+  const extras = normalizarExtras(e, agora);
+  if (!telefone && !extras.email) throw invalido("Informe o telefone ou o e-mail do paciente novo.");
+  return { nome: partes[0]!, sobrenome: partes.slice(1).join(" "), telefone, ...extras };
 }
 
 const OCUPADO = "Este horário não está mais livre. Busque os horários livres de novo e prepare outra vez.";
@@ -318,9 +346,14 @@ export async function prepararAgendamento(
   } else {
     const novo = normalizarPacienteNovo(e.pacienteNovo!, agora);
     // Telefone repetido é comum (família). Só barra quando o nome também é o mesmo: aí é cadastro duplicado.
-    const mesmoTelefone = (await agenda.buscarPaciente(soDigitos(novo.telefone))).filter(
-      (p) => soDigitos(p.telefone ?? "").endsWith(soDigitos(novo.telefone)),
-    );
+    const nomeCompleto = `${novo.nome} ${novo.sobrenome}`;
+    const mesmoTelefone = novo.telefone
+      ? (await agenda.buscarPaciente(soDigitos(novo.telefone))).filter((p) => soDigitos(p.telefone ?? "").endsWith(soDigitos(novo.telefone)))
+      : [];
+    // Sem telefone não há como saber se é a mesma pessoa: um nome igual só é avisado no resumo.
+    const mesmoNome = novo.telefone
+      ? []
+      : (await agenda.buscarPaciente(nomeCompleto)).filter((p) => semAcento(p.nome) === semAcento(nomeCompleto));
     const igual = mesmoTelefone.find((p) => semAcento(p.nome) === semAcento(`${novo.nome} ${novo.sobrenome}`));
     if (igual) {
       throw new ErroAgenda("ENTRADA_INVALIDA", `Já existe um paciente com este nome e telefone (paciente_id ${igual.id}). Use 'paciente_id' em vez de cadastrar de novo.`);
@@ -333,8 +366,10 @@ export async function prepararAgendamento(
       }
     }
     paciente = novo;
-    paraQuem = `${novo.nome} ${novo.sobrenome}, PACIENTE NOVO que será cadastrado com o telefone ${novo.telefone}` +
+    paraQuem = `${nomeCompleto}, PACIENTE NOVO que será cadastrado ` +
+      (novo.telefone ? `com o telefone ${novo.telefone}` : "SEM telefone, só com e-mail") +
       descreverExtras(novo) +
+      (mesmoNome.length ? ` (atenção: já há cadastro com este nome, paciente_id ${mesmoNome.map((p) => p.id).join(", ")})` : "") +
       (mesmoTelefone.length ? ` (já há ${mesmoTelefone.length} cadastro(s) de outro nome com este telefone)` : "");
   }
   if (
@@ -368,6 +403,19 @@ export async function prepararRemarcacao(
   return guardar(quem, { tipo: "remarcacao", consultaId: c.id, agendaId: c.agendaId, servicoId: c.servicoId, inicio, duracaoMin: c.duracaoMin }, resumo, agora);
 }
 
+export async function prepararTrocaDeTelefone(
+  agenda: Agenda,
+  e: { pacienteId: number; telefone: string },
+  quem: string,
+  agora: Date,
+): Promise<Preparado> {
+  const telefone = normalizarTelefone(e.telefone);
+  const p = await agenda.lerPaciente(e.pacienteId);
+  if (mesmoNumero(p.telefone, telefone)) throw invalido("O cadastro já tem este telefone.");
+  const resumo = `Trocar o telefone no cadastro de ${p.nome} de ${p.telefone ?? "(sem telefone)"} para ${telefone}.`;
+  return guardar(quem, { tipo: "troca_de_telefone", pacienteId: p.id, telefone }, resumo, agora);
+}
+
 export async function prepararCancelamento(
   agenda: Agenda,
   e: { consultaId: number },
@@ -385,6 +433,13 @@ const NAO_CONFERIU = (id: number) =>
 
 async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<ResultadoEscrita> {
   const op = r.op;
+  if (op.tipo === "troca_de_telefone") {
+    await agenda.trocarTelefone({ id: op.pacienteId, telefone: op.telefone });
+    if (!mesmoNumero((await agenda.lerPaciente(op.pacienteId)).telefone, op.telefone)) {
+      throw new ErroAgenda("DOCTORALIA_FORA", `O pedido foi enviado, mas a leitura de conferência não bateu. Confira a ficha do paciente ${op.pacienteId} antes de tentar de novo.`);
+    }
+    return { operacao: op.tipo, paciente_id: op.pacienteId, inicio: null, resumo: `Feito. ${r.resumo}` };
+  }
   if (op.tipo === "agendamento") {
     if (
       reservado(op.agendaId, op.inicio, somar(op.inicio, op.duracaoMin), agoraMs) ||
@@ -397,12 +452,24 @@ async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<R
     let pacienteId: number;
     let cadastrado: number | undefined;
     let enderecoPendente = false;
+    let conferirTelefone = false;
     if (typeof op.paciente === "number") pacienteId = op.paciente;
     else {
-      const novo = await agenda.criarPaciente({ agendaId: op.agendaId, ...op.paciente });
+      const { telefone } = op.paciente;
+      const novo = await agenda.criarPaciente({ agendaId: op.agendaId, ...op.paciente }).catch((e: unknown) => {
+        if (telefone || !(e instanceof ErroAgenda) || e.codigo !== "DOCTORALIA_FORA") throw e;
+        throw new ErroAgenda("DOCTORALIA_FORA", "O cadastro sem telefone não passou no Doctoralia. Confira com buscar_paciente se a ficha foi criada; se não foi, prepare de novo com um telefone (no mesmo horário, espere 2 minutos).");
+      });
       cadastrado = novo.id;
       enderecoPendente = novo.enderecoPendente === true;
       pacienteId = cadastrado;
+      // Número estrangeiro: confere como ficou. Falha aqui não derruba a marcação, só avisa.
+      if (telefone.startsWith("+")) {
+        conferirTelefone = await agenda.lerPaciente(novo.id).then(
+          (p) => !mesmoNumero(p.telefone, telefone),
+          () => true,
+        );
+      }
     }
     const { id } = await agenda.criarConsulta({ agendaId: op.agendaId, servicoId: op.servicoId, pacienteId, inicio: op.inicio });
     const lida = await agenda.lerConsulta(id);
@@ -416,7 +483,9 @@ async function executar(agenda: Agenda, r: Registro, agoraMs: number): Promise<R
       consulta_id: id,
       inicio: lida.inicio,
       ...(cadastrado !== undefined ? { paciente_id_novo: cadastrado } : {}),
-      resumo: `Feito. ${r.resumo}` + (enderecoPendente ? " Atenção: o endereço do paciente não pôde ser gravado; complete na ficha dele no Doctoralia." : ""),
+      resumo: `Feito. ${r.resumo}` +
+        (enderecoPendente ? " Atenção: o endereço do paciente não pôde ser gravado; complete na ficha dele no Doctoralia." : "") +
+        (conferirTelefone ? " Atenção: confira o telefone na ficha do paciente no Doctoralia." : ""),
     };
   }
   if (op.tipo === "remarcacao") {
